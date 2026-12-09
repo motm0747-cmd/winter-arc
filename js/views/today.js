@@ -8,6 +8,8 @@ import { quoteFor } from '../quotes.js';
 import { openSheet, closeSheet, toast, confirmSheet } from '../ui.js';
 import { openCheckin } from './checkin.js';
 import { openReview } from './week.js';
+import { safetyFlag, actionsOf, checkDue, toneOf, KINDS } from '../mind.js';
+import { helpHtml } from './mind.js';
 
 /* 최근 사흘 기분이 계속 낮으면 */
 function lowMoodStreak(state, today) {
@@ -56,7 +58,18 @@ export function render(ctx) {
       <p class="lead">요 며칠 기분 점수가 계속 낮았어요. 이번 주는 목표를 조금 내려놓아도 괜찮습니다.</p>
       <ul class="dots"><li>잠을 먼저 챙겨요 — 다른 건 그다음이에요</li><li>햇빛 보며 20분 걷기</li><li>믿는 사람에게 짧게라도 이야기하기</li></ul>
       <div class="tiny sub mt-s">힘든 상태가 2주 넘게 이어지면 전문가와 이야기해 보는 것도 좋은 선택이에요. 지금 바로 이야기가 필요하면 자살예방상담전화 109, 정신건강위기상담 1577-0199 (24시간).</div>
+      <button class="btn ghost sm block mt-s" data-act="mi-talk">FRIDAY와 마음 이야기</button>
     </section>` : '';
+  /* 마음 — 안전 카드(최우선), 오늘의 작은 행동, 자가점검 알림 */
+  const flag = safetyFlag(state, today);
+  const safe = flag && !flag.acked ? `<section class="card safety-card"><div class="fr-tag">FRIDAY · 안전 먼저</div>
+      <p class="lead">보스, 지금은 안전한가요? 힘든 생각이 들면 혼자 버티지 말고 바로 연락해 주세요.</p>${helpHtml(true)}
+      <div class="row gap mt-s"><button class="btn ghost sm grow" data-act="mi-safe">지금은 괜찮아요</button><button class="btn primary sm grow" data-act="mi-talk">FRIDAY와 이야기</button></div></section>` : '';
+  const acts = actionsOf(state, today, today);
+  const actCard = acts.length ? `<section class="card"><div class="fr-tag">FRIDAY와 정한 작은 행동</div>
+      <ul class="act-list">${acts.map((a) => `<li class="${a.done ? 'done' : ''}"><button class="act-chk" data-act="mi-act-done" data-v="${a.id}" aria-label="${a.done ? '안 함으로' : '했어요'}">${a.done ? '✓' : ''}</button><div><b>${esc(a.text)}</b><small>${a.min}분 · ${esc(KINDS[a.kind] || '')}</small></div></li>`).join('')}</ul></section>` : '';
+  const due = checkDue(state, today);
+  const testNudge = due.due && info.status === 'active' && hour >= 12 && !mood ? `<section class="card soft-card row between"><div><div class="fr-tag">FRIDAY · 마음</div><div class="tiny sub">2주 자가점검 할 때예요 · 2분</div></div><button class="btn ghost sm" data-act="tab" data-v="mind">마음 탭</button></section>` : '';
 
   const sleepAsk = tRec.sleep == null && hour < 15 ? `<div class="sleep-ask"><span>어젯밤 수면</span>${[5, 6, 7, 8, 9].map((h) => `<button class="chip sm" data-act="sleep" data-v="${h}">${h === 9 ? '9+' : h}시간</button>`).join('')}</div>` : '';
 
@@ -100,7 +113,7 @@ export function render(ctx) {
       ${hero}
       ${info.status === 'active' ? `<div class="arcbar"><i style="width:${info.pct}%"></i></div>` : ''}
     </section>
-    ${recovery}${reviewCard}${mood}${brief}${focus}${quote}`;
+    ${safe}${recovery}${reviewCard}${mood}${actCard}${brief}${focus}${testNudge}${quote}`;
 }
 
 /* 이유를 고르면 선택지를 보여준다 */

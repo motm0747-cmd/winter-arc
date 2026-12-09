@@ -9,6 +9,7 @@ import { addDays, weekStart, dow, spanHours, toMin, esc } from './core.js';
 import { arcInfo, phaseOf, weekLabel } from './arc.js';
 import { targets, SPLITS, workoutOn, workoutDone, proteinOf, mealCounts, weightTrend, rateAdvice } from './health.js';
 import { targetsFor } from './nutrition.js';
+import { toneOf } from './mind.js';
 import { ensureWeek, weekProgress, shiftsOn, isTrain, chain, missedDays, proteinTarget } from './plan.js';
 
 export function greeting(hour, name = '보스') {
@@ -94,7 +95,12 @@ export function morningReport(state, date, events, hour = 8) {
     const tw = trainWindow(state, date); if (tw) wl.push(tw);
     if (state.profile.ptLeft > 0) wl.push(`PT ${state.profile.ptLeft}회 남음 — PT 날은 트레이너 루틴이 우선이에요.`);
   } else wl.push(sun ? '휴식일. 일요일은 회복과 자유식입니다.' : '휴식일. 가벼운 걷기면 충분해요.');
-  sections.push({ key: 'workout', title: '운동', lines: wl });
+  const wAi = wl.slice();                                   // 마음 상태는 보스가 공유를 켰을 때만 AI 로
+  if (isTrain(plan) && !workoutDone(tWo) && toneOf(state, date) === 'care') {
+    wl.push('요즘 마음이 지쳐 있어요. 오늘은 최소 버전(20분)만 해도 충분해요 — 출석이 목표예요.');
+    if (state.settings.mindAI === true) wAi.push('보스가 요즘 지쳐 있음 — 최소 버전도 충분하다고 말해 줄 것');
+  }
+  sections.push({ key: 'workout', title: '운동', lines: wl, aiLines: wAi });
 
   /* 식단 */
   const nl = [];

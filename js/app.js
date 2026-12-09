@@ -14,12 +14,13 @@ import * as Food from './views/food.js';
 import * as Week from './views/week.js';
 import * as Me from './views/me.js';
 import * as Money from './views/money.js';
+import * as Mind from './views/mind.js';
 import * as Onboard from './views/onboard.js';
 
-const VIEWS = { today: Today, train: Train, food: Food, week: Week, money: Money, me: Me };
+const VIEWS = { today: Today, train: Train, food: Food, week: Week, money: Money, mind: Mind, me: Me };
 const ICS_CACHE = 'arc_ics_cache';
 const ACTIONS = {
-  ...Today.actions, ...Train.actions, ...Food.actions, ...Week.actions, ...Money.actions, ...Me.actions, ...Onboard.actions,
+  ...Today.actions, ...Train.actions, ...Food.actions, ...Week.actions, ...Money.actions, ...Mind.actions, ...Me.actions, ...Onboard.actions,
   'sheet-close': () => closeSheet(),
   tab: (ctx, el) => ctx.go(el.dataset.v)
 };

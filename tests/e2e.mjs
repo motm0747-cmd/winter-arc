@@ -123,7 +123,7 @@ const DATES = ['2026-12-09T08:00:00', '2026-12-18T08:00:00', '2026-12-27T21:00:0
 for (const now of DATES) {
   await step(`전 화면 훑기 ${now}`, async () => {
     const { ctx, page, errors } = await open(browser, { now, state: richState() });
-    for (const v of ['today', 'train', 'food', 'week', 'money', 'me']) {
+    for (const v of ['today', 'train', 'food', 'week', 'money', 'mind', 'me']) {
       await tab(page, v); await page.waitForTimeout(30);
       await scan(page, `${now} ${v}`);
     }
@@ -131,7 +131,7 @@ for (const now of DATES) {
     const sheets = [
       ['today', '[data-act="checkin"]'], ['food', '[data-act="f-add"]'], ['week', '[data-act="w-targets"]'],
       ['week', '[data-act="w-day"]:not([disabled])'], ['week', '[data-act="w-shift"]'], ['week', '[data-act="w-mind"]'],
-      ['week', '[data-act="open-review"]'], ['me', '[data-act="m-inbody"]'], ['money', '[data-act="mo-goal-edit"]'], ['food', '[data-act="f-manual"]'], ['train', '[data-act="t-check"]'], ['today', '[data-act="hard"]'],
+      ['week', '[data-act="open-review"]'], ['me', '[data-act="m-inbody"]'], ['money', '[data-act="mo-goal-edit"]'], ['mind', '[data-act="mi-test"]'], ['food', '[data-act="f-manual"]'], ['train', '[data-act="t-check"]'], ['today', '[data-act="hard"]'],
       ['today', '[data-act="open-review"]'], ['today', '[data-act="rc-reason"]']
     ];
     for (const [v, sel] of sheets) {
@@ -291,7 +291,7 @@ await step('저녁 체크인 → 저장 → 다음 날 브리핑에 반영', asy
 for (const raw of ['{not json', '"text"', '[]', JSON.stringify({ profile: { setupDone: true }, workouts: 'x', days: { a: 1 }, weeks: { '2027-01-11': { plan: null } } })]) {
   await step(`깨진 저장소에서도 뜬다: ${raw.slice(0, 24)}`, async () => {
     const { ctx, page, errors } = await open(browser, { now: '2027-01-14T09:00:00', raw });
-    for (const v of ['today', 'train', 'food', 'week', 'money', 'me']) {
+    for (const v of ['today', 'train', 'food', 'week', 'money', 'mind', 'me']) {
       if (await page.$('.onboard')) break;
       await tab(page, v); await scan(page, `깨진 ${v}`);
     }
@@ -491,6 +491,68 @@ await step('돈: Flow 가계부(읽기 전용) · 월급 예상 · FRIDAY와 저
   assert.match(await page.locator('#view').innerText(), /개강 전 저축/);
   await shot(page, '18-money-goal');
   await scan(page, '돈 탭');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step('마음: 체크인 흐름 · 자가점검(9번 → 안전 카드) · FRIDAY 대화(위기 표현 → 번호 먼저) · 작은 행동', async () => {
+  const st = richState();
+  for (let i = 1; i <= 12; i++) { const d = new Date(2027, 0, 12 - i); const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; st.days[k] = { ...(st.days[k] || {}), checkin: { mood: i % 3 ? 3 : 2, energy: 3, stress: 3, note: '비밀일기' } }; }
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T20:00:00', state: st });
+  await page.evaluate(stubAI);
+  await page.evaluate(() => {
+    const prev = window.Sync.callAI;
+    window.Sync.callAI = async (p) => {
+      if (/마음 코치/.test(p)) {
+        window.__prompts.push(p);
+        if (/보스: 산책/.test(p)) return '좋아요. 작게 시작해요.\n```json\n{"action":{"text":"저녁 먹고 15분 걷기","when":"2027-01-12","min":15,"kind":"move","why":"움직이면 기분이 따라와요"}}\n```';
+        return '보스, 요즘 어떠세요? 기록을 보면 조금 지쳐 있어요.';
+      }
+      return prev(p);
+    };
+  });
+  await tab(page, 'mind');
+  assert.match(await page.locator('#view').innerText(), /2주 흐름/);
+  await shot(page, '19-mind');
+  // PHQ-9 — 9번 문항에 '며칠'
+  await page.locator('[data-act="mi-test"][data-v="phq9"]').click();
+  await page.waitForSelector('#tq-list .tq');
+  for (let i = 0; i < 9; i++) await page.click(`[data-q="${i}"][data-a="${i === 8 ? 1 : i < 3 ? 2 : 1}"]`);
+  await page.click('#tq-save');
+  await page.waitForSelector('.safety-box');
+  const res = await page.locator('.sheet-body').innerText();
+  assert.match(res, /14/); assert.match(res, /109/); assert.match(res, /1577-0199/);
+  await shot(page, '20-mind-result');
+  await page.click('.sheet-body [data-act="sheet-close"]');
+  await page.waitForSelector('.safety-card');
+  // 오늘 탭에도 안전 카드가 맨 위에
+  await tab(page, 'today');
+  assert.ok(await page.locator('#view > section.card').first().evaluate((e) => e.classList.contains('safety-card')));
+  await tab(page, 'mind');
+  // FRIDAY 마음 대화 — 처음엔 공유 동의
+  await page.locator('[data-act="mi-talk"]').first().click();
+  await page.click('#sh-yes');
+  await page.waitForSelector('.msg.fri:not(.typing)');
+  await page.fill('#chat-text', '요즘 그냥 다 끝내고 싶어');
+  await page.click('[data-send]');
+  await page.waitForSelector('.msg.safety a[href="tel:109"]');      // AI 답을 기다리지 않고 번호부터
+  await page.waitForFunction(() => document.querySelectorAll('.msg.fri:not(.typing)').length >= 3);
+  await page.fill('#chat-text', '산책 정도는 해 볼게');
+  await page.click('[data-send]');
+  await page.waitForSelector('.prop [data-apply]');
+  await shot(page, '21-mind-chat');
+  await page.locator('.prop [data-apply]').last().click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).mindActions.length === 1);
+  const prompts = await page.evaluate(() => window.__prompts.filter((p) => /마음 코치/.test(p)).join('\n'));
+  assert.doesNotMatch(prompts, /비밀일기/); assert.match(prompts, /PHQ-9/);
+  assert.doesNotMatch(prompts, /"items"|\[2,2,2/);
+  await closeSheet(page);
+  // 작은 행동 체크
+  await page.locator('[data-act="mi-act-done"]').first().click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).mindActions[0].done === true);
+  await page.click('[data-act="mi-safe"]');
+  await page.waitForFunction(() => !document.querySelector('.safety-card'));
+  await scan(page, '마음 탭');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -614,3 +614,87 @@ test('Flow 가계부 요약 · 저축 목표 가능성', () => {
   assert.doesNotMatch(facts, /비밀가게|undefined|NaN/);
   assert.match(facts, /개강 전 저축/);
 });
+
+/* ── 마음 (3단계) ── */
+import { scoreTest, addTest, checkDue, safetyFlag, crisisIn, patterns, trend, toneOf, readAction, addAction, mindFacts, mindChatPrompt, mindWeekPrompt, testReplyPrompt, lowStreak, TESTS } from '../js/mind.js';
+
+const ci = (s, d, mood, energy = 3, stress = 3, note = '') => { s.days[d] = { ...(s.days[d] || {}), checkin: { mood, energy, stress, note } }; };
+
+test('마음: 자가점검 채점 · 구간 · 9번 문항 안전 신호', () => {
+  assert.equal(TESTS.phq9.items.length, 9); assert.equal(TESTS.gad7.items.length, 7);
+  assert.equal(scoreTest('phq9', [0, 0, 0, 0, 0, 0, 0, 0, 0]).band, '거의 없음');
+  const r = scoreTest('phq9', [1, 2, 1, 2, 1, 1, 1, 1, 0]);
+  assert.equal(r.score, 10); assert.equal(r.band, '중간 수준'); assert.equal(r.safety, false);
+  assert.equal(scoreTest('phq9', [3, 3, 3, 3, 3, 3, 3, 3, 3]).band, '높은 수준');
+  assert.equal(scoreTest('phq9', [0, 0, 0, 0, 0, 0, 0, 0, 1]).safety, true);
+  assert.equal(scoreTest('gad7', [3, 3, 3, 3, 3, 3, 3]).score, 21);
+  assert.equal(scoreTest('gad7', [3, 3, 3]), null);              // 문항 수가 틀리면 거절
+  assert.equal(scoreTest('phq9', [0, 0, 0, 0, 0, 0, 0, 0, 4]), null);
+  assert.equal(scoreTest('phq9', [0, 0, 0, 0, 0, 0, 0, 0, null]), null);
+  // 안전 카드: 9번이 0보다 크면 14일 동안, '괜찮아요' 누른 날엔 작게
+  const s = person();
+  addTest(s, 'phq9', [0, 0, 0, 0, 0, 0, 0, 0, 1], '2027-01-05');
+  assert.deepEqual(safetyFlag(s, '2027-01-10'), { date: '2027-01-05', acked: false });
+  s.settings.mindSafeAck = '2027-01-10';
+  assert.equal(safetyFlag(s, '2027-01-10').acked, true);
+  assert.equal(safetyFlag(s, '2027-01-25'), null);
+  assert.equal(toneOf(s, '2027-01-10'), 'care');
+});
+
+test('마음: 2주마다 점검 · 기분이 사흘 낮으면 1주 만에라도', () => {
+  const s = person();
+  assert.equal(checkDue(s, '2027-01-05').due, true);
+  addTest(s, 'phq9', [0, 1, 0, 1, 0, 0, 0, 0, 0], '2027-01-05');
+  assert.equal(checkDue(s, '2027-01-10').due, false);
+  assert.equal(checkDue(s, '2027-01-10').next, '2027-01-19');
+  assert.equal(checkDue(s, '2027-01-19').due, true);
+  ['2027-01-10', '2027-01-11', '2027-01-12'].forEach((d) => ci(s, d, 2));
+  assert.equal(lowStreak(s, '2027-01-13'), 3);
+  assert.equal(checkDue(s, '2027-01-13').due, true);
+  assert.equal(toneOf(s, '2027-01-13'), 'care');
+});
+
+test('마음: 위기 표현 감지 (오탐 줄이기)', () => {
+  ['요즘 그냥 죽고 싶어', '자해하고 싶은 생각이 들어', '다 끝내고 싶다', '살기 싫어', '사라지고 싶어'].forEach((t) => assert.ok(crisisIn(t), t));
+  ['오늘 운동 죽을 만큼 힘들었어 ㅋㅋ', '배고파 죽겠다', '시험 끝나고 싶다', '과제 끝내야 해', '좋은 하루'].forEach((t) => assert.ok(!crisisIn(t), t));
+});
+
+test('마음: 패턴은 데이터가 충분할 때만 · 흐름 비교', () => {
+  const s = person();
+  const t = '2027-01-31';
+  assert.equal(patterns(s, t).items.length, 0);
+  for (let i = 0; i < 20; i++) {
+    const d = addDays(t, -i);
+    const wo = i % 2 === 0;
+    if (wo) s.workouts.push({ id: 'w' + i, date: d, split: 'chest', sets: [{ ex: 'x', w: 10, r: 10 }] });
+    ci(s, d, wo ? 4 : 2, 3, wo ? 2 : 4, '비밀일기' + i);
+  }
+  const p = patterns(s, t);
+  assert.ok(p.items.some((x) => x.key === 'workout' && x.diff === 2), JSON.stringify(p.items));
+  const tr = trend(s, t);
+  assert.equal(tr.now.n, 7); assert.equal(tr.prev.n, 7);
+  // 공유 안 하면 점수 없음, 공유하면 요약만 (메모·문항별 답 없음)
+  addTest(s, 'phq9', [0, 0, 0, 0, 0, 0, 0, 0, 2], t);
+  assert.doesNotMatch(mindFacts(s, t), /기분\d/);
+  s.settings.mindAI = true;
+  const f = mindFacts(s, t);
+  assert.match(f, /기분4/); assert.match(f, /PHQ-9/); assert.match(f, /운동한 날 기분 평균/);
+  [f, mindChatPrompt(s, t, [], ''), mindChatPrompt(s, t, [], '죽고 싶어'), mindWeekPrompt(s, t), testReplyPrompt(s, t, 'phq9', 2)].forEach((x) => {
+    assert.doesNotMatch(x, /비밀일기|undefined|NaN|items/);
+    assert.ok(x.length <= 11500);
+  });
+  assert.match(mindChatPrompt(s, t, [], '죽고 싶어'), /안전한지/);
+});
+
+test('마음: 작은 행동 제안 정리', () => {
+  const a = readAction({ action: { text: '  저녁 먹고   햇빛 대신 동네 15분 걷기 ', when: '2027-02-20', min: 999, kind: 'zzz', why: '움직이면 기분이 따라와요' } }, '2027-01-10');
+  assert.equal(a.text, '저녁 먹고 햇빛 대신 동네 15분 걷기');
+  assert.equal(a.date, '2027-01-17'); assert.equal(a.min, 60); assert.equal(a.kind, 'rest');
+  assert.equal(readAction({ action: { text: '' } }, '2027-01-10'), null);
+  assert.equal(readAction({ action: { text: '친구에게 연락', when: 'tomorrow', kind: 'connect' } }, '2027-01-10').date, '2027-01-11');
+  assert.equal(readAction({ action: { text: 'x', when: '2026-01-01' } }, '2027-01-10').date, '2027-01-10');
+  const s = person(); addAction(s, a);
+  const n = normalize(JSON.parse(JSON.stringify(s)));
+  assert.equal(n.mindActions.length, 1); assert.equal(n.mindTests.length, 0);
+  assert.equal(normalize({ mindTests: [{ date: 'bad', kind: 'phq9', score: 1 }, { date: '2027-01-01', kind: 'x', score: 1 }, { date: '2027-01-01', kind: 'gad7', score: 3 }] }).mindTests.length, 1);
+});

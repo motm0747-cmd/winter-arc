@@ -484,3 +484,51 @@ details > summary::-webkit-details-marker { display: none; }
 .pay-break li.sum { border-top: 1px solid var(--line); padding-top: 4px; color: var(--ink); }
 details > summary.row { display: flex; }
 .tabbar button { min-width: 0; }
+
+/* ── 마음 ── */
+.tabbar button span { white-space: nowrap; }
+.safety-card { border-color: var(--warn-line); background: linear-gradient(160deg, var(--warn-soft), var(--surface) 75%); }
+.help-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 8px; }
+.help-list li { display: flex; align-items: center; gap: 12px; }
+.help-list .help-tel { min-width: 96px; text-align: center; padding: 8px 10px; border-radius: 12px; background: var(--ice-soft); border: 1px solid var(--ice-line); color: var(--ice-deep); font-weight: 700; text-decoration: none; font-variant-numeric: tabular-nums; }
+.help-list span { display: flex; flex-direction: column; font-size: .86rem; }
+.help-list small { color: var(--mute); font-size: .74rem; }
+.help-list.sm .help-tel { min-width: 84px; padding: 6px 8px; font-size: .9rem; }
+.msg.safety { border: 1px solid var(--warn-line); background: var(--warn-soft); }
+.safety-box { margin-top: 10px; padding: 12px; border-radius: 14px; border: 1px solid var(--warn-line); background: var(--warn-soft); }
+.safety-box p { margin: 4px 0 0; font-size: .86rem; }
+.mind-today { display: flex; gap: 14px; align-items: center; margin-top: 10px; font-size: .86rem; color: var(--sub, #A9B8CC); }
+.mind-today b { color: var(--ice-deep); font-size: 1.05rem; margin-left: 2px; }
+.mind-today .link { margin-left: auto; }
+.mind-bars { display: grid; gap: 6px; margin-top: 6px; }
+.mb-row { display: grid; grid-template-columns: 54px repeat(14, 1fr); gap: 3px; align-items: end; height: 34px; }
+.mb-row > span { font-size: .7rem; color: var(--mute); align-self: center; }
+.mb-row i { display: block; border-radius: 4px 4px 2px 2px; }
+.mb-none { height: 4px; background: rgba(255, 255, 255, .06); }
+.mb-lo { background: var(--warn); opacity: .8; }
+.mb-mid { background: var(--ice); opacity: .55; }
+.mb-hi { background: var(--ok); opacity: .85; }
+.mb-days { height: auto; }
+.mb-days b { font-size: .62rem; color: var(--mute); text-align: center; font-weight: 500; }
+.mb-days b.on { color: var(--ice-deep); font-weight: 700; }
+.ok-t { color: var(--ok); }
+.act-list { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 8px; }
+.act-list li { display: flex; align-items: center; gap: 10px; }
+.act-list li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.act-list small { color: var(--mute); font-size: .74rem; }
+.act-list li.done b { text-decoration: line-through; color: var(--mute); }
+.act-list li.past:not(.done) b { color: var(--mute); }
+.act-chk { width: 28px; height: 28px; flex: none; border-radius: 9px; border: 1.5px solid var(--ice-line); background: transparent; color: var(--ok); font-weight: 800; cursor: pointer; }
+.act-list li.done .act-chk { background: rgba(123, 239, 198, .14); border-color: var(--ok); }
+.test-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.test-hist { display: flex; gap: 6px; }
+.th { display: flex; flex-direction: column; align-items: center; min-width: 34px; padding: 3px 4px; border-radius: 8px; }
+.th b { font-size: .9rem; } .th small { font-size: .6rem; color: var(--mute); }
+.lvl-b-ok { background: rgba(123, 239, 198, .12); } .lvl-b-mild { background: var(--ice-soft); }
+.lvl-b-mod, .lvl-b-high { background: var(--warn-soft); }
+.tq-list { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 14px; }
+.tq-q { display: flex; gap: 8px; font-size: .92rem; line-height: 1.45; }
+.tq-q span { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--ice-soft); color: var(--ice-deep); font-size: .72rem; display: grid; place-items: center; font-weight: 700; margin-top: 1px; }
+.tq-opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
+.tq-opts .chip { justify-content: center; padding-left: 4px; padding-right: 4px; }
+.tq-opts .chip.on { background: var(--ice); color: #06121F; border-color: var(--ice); }

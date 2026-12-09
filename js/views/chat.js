@@ -17,6 +17,7 @@ export function openChat(ctx, cfg) {
 
   const msgHtml = (m) => {
     if (m.role === 'me') return `<div class="msg me"><p>${esc(m.text)}</p></div>`;
+    if (m.safety) return `<div class="msg fri safety"><div class="fr-tag">FRIDAY · 안전 먼저</div><p>${esc(m.text)}</p>${cfg.safetyHtml ? cfg.safetyHtml() : ''}</div>`;
     const card = m.proposal ? `<div class="prop ${m.applied ? 'applied' : ''}" data-mid="${m.id}">${cfg.card(m.proposal, m)}
       ${m.applied ? '<div class="prop-done">✓ 적용했어요</div>' : '<button class="btn primary block mt-s" data-apply>이대로 적용</button>'}</div>` : '';
     return `<div class="msg fri"><div class="fr-tag">FRIDAY</div>${fmtSpeech(m.text, esc) || (m.proposal ? '<p>제안을 정리했어요.</p>' : '')}${card}</div>`;
@@ -32,7 +33,7 @@ export function openChat(ctx, cfg) {
       </div>
       ${cfg.chips && cfg.chips.length ? `<div class="chips chat-chips">${cfg.chips.map((c) => `<button class="chip sm" data-chip="${esc(c)}" ${busy ? 'disabled' : ''}>${esc(c)}</button>`).join('')}</div>` : ''}
       <div class="chat-in"><textarea id="chat-text" rows="1" maxlength="500" placeholder="FRIDAY에게 말하기…" ${busy ? 'disabled' : ''}></textarea><button class="btn primary" data-send ${busy ? 'disabled' : ''} aria-label="보내기">↑</button></div>
-      <div class="tiny mute">대화 내용은 AI(Gemini)로 보내져요. 체크인 메모는 보내지 않아요.</div>`;
+      <div class="tiny mute">${esc(cfg.privacy || '대화 내용은 AI(Gemini)로 보내져요. 체크인 메모는 보내지 않아요.')}</div>`;
   };
 
   let root = null;
@@ -82,7 +83,10 @@ export function openChat(ctx, cfg) {
     const t = String(text || '').trim();
     if (!t || busy) return;
     lastUser = t;
-    pushChat(state, cfg.topic, 'me', t); ctx.save();
+    pushChat(state, cfg.topic, 'me', t);
+    const safe = cfg.guard ? cfg.guard(t) : '';
+    if (safe) pushChat(state, cfg.topic, 'fri', safe, { safety: true });   // AI 답을 기다리지 않고 먼저
+    ctx.save();
     const ta = root.querySelector('#chat-text'); if (ta) ta.value = '';
     run(t);
   }

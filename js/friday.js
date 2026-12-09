@@ -59,7 +59,7 @@ export function extractJson(text) {
 export function speech(text) {
   return String(text || '')
     .replace(/```(?:json)?[\s\S]*?```/gi, '')
-    .replace(/\{[\s\S]*"(?:proposal|meal|goal)"[\s\S]*\}\s*$/i, '')
+    .replace(/\{[\s\S]*"(?:proposal|meal|goal|action)"[\s\S]*\}\s*$/i, '')
     .replace(/\n{3,}/g, '\n\n').trim();
 }
 

@@ -25,6 +25,9 @@ It's part of the FRIDAY project, and FRIDAY calls you "보스" (boss).
 - **Food**: targets are **agreed with FRIDAY in conversation**, not fixed up front. FRIDAY proposes calories/protein/fat per period (e.g. "adapt · maintenance" → "first cut"), you can edit the numbers on the proposal card, and safety rules check them before anything is saved (calories ≥ max(BMR, maintenance − 1000), protein ≥ 1.6 g/kg, fat ≥ 0.6 g/kg, warning when weekly loss exceeds 1 %). FRIDAY sets a check‑in date and asks to talk again when it arrives, when a period ends or when the phase changes. **Log by describing** ("lunch: gukbap, dinner: 2 chicken breasts") → FRIDAY estimates protein/kcal per item → you confirm and save. **FRIDAY diet review** of today's meals (automatic once per evening once two or more meals are logged) and a weekly look‑back. Protein blocks, weekly bars and the 7‑day weight trend remain as before. Without login, a rule‑based default plan can be applied by hand.
 - **Money**: next part‑time paycheck (net estimate and pay date) computed from synced shifts with minimum wage, unpaid breaks, night premium, weekly holiday pay and employee social‑insurance shares; tutoring income; a read‑only summary of the FRIDAY Flow account book (this month vs the 3‑month average, top categories, cash); a savings goal set with FRIDAY in conversation, with feasibility checked by rules (on track / tight / stretch / hard); an AI money briefing.
 - **This week**: base/stretch progress, daily schedule (shifts and planned workouts), adding shifts, auto‑reschedule, calendar import, review, adjustment history, mindset cards.
+- **Mind**: 14‑day mood/energy/stress chart from the evening check‑in; rule‑computed patterns (mood on workout vs. rest days, sleep > 6 h, shift days, protein target, lowest weekday — only with ≥ 3 days on each side, shown as correlation, not cause). PHQ‑9 / GAD‑7 self‑check every 2 weeks (sooner after 3 low‑mood days), with history and score bands; at 10+ the app suggests talking to a campus counseling center or a community mental health center. **FRIDAY mind talk**: warm, non‑judgmental, CBT / behavioural‑activation style; agrees one small action (≈10 min) that shows on Today and can be ticked off. Weekly mind look‑back. When things are hard, the whole app softens (morning briefing suggests the minimal workout).
+  - **Safety first**: if PHQ‑9 item 9 is above 0, or a chat message contains crisis wording, the app shows 109 (suicide prevention line), 1577‑0199 (mental health crisis line) and 119 immediately, before any AI reply, and keeps a safety card at the top of Today for 14 days.
+  - **Privacy**: score sharing with the AI is opt‑in. Never sent: check‑in notes, item‑level answers. Item wording is a self‑check translation and may differ slightly from the official Korean versions.
 - **Me**: profile, InBody history, sync, calendar link, AI toggle, protein block editor, backup and restore.
 
 ### How FRIDAY uses AI
@@ -75,7 +78,7 @@ npm test              # unit tests + Playwright run on an iPhone‑sized screen
 - **Phase 1.5**: 8 AM morning push (Web Push with VAPID + Supabase cron). Needs iOS 16.4+ and the app on the home screen.
 - ~~Phase 2 · Money agent~~: done (pay estimate, Flow read‑only summary, savings goal with FRIDAY).
 - **Phase 1.5b**: KakaoTalk "send to me" notifications as an alternative to Web Push.
-- **Phase 3 · Mental agent**: periodic PHQ‑9 / GAD‑7 self‑checks with interpretation, stress patterns, and a warmer coaching tone.
+- ~~Phase 3 · Mental agent~~: done (check‑in patterns, PHQ‑9 / GAD‑7 every 2 weeks, FRIDAY mind talk with small actions, safety card).
 - **Academic agent**: prep for the new semester.
 
 ## References
@@ -91,4 +94,7 @@ Pay rules (estimates only; your payslip wins):
 - Morton RW et al. (2018). *Br J Sports Med* 52(6):376–384. Protein intake and muscle gain.
 - Breines JG, Chen S (2012). *Pers Soc Psychol Bull* 38(9):1133–1143. Self‑compassion and motivation to improve.
 - Gollwitzer PM (1999). *Am Psychol* 54(7):493–503. Implementation intentions (if‑then plans).
+- Kroenke K, Spitzer RL, Williams JBW (2001). *J Gen Intern Med* 16(9):606–613. PHQ‑9 and its severity bands.
+- Spitzer RL, Kroenke K, Williams JBW, Löwe B (2006). *Arch Intern Med* 166(10):1092–1097. GAD‑7.
+- Ministry of Health and Welfare: suicide prevention hotlines unified into 109 (from January 2024).
 - Lally P et al. (2010). *Eur J Soc Psychol* 40(6):998–1009. Habit formation; a single missed day doesn't hurt the habit.

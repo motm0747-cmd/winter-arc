@@ -41,7 +41,7 @@
 
   // id 를 가진 레코드 배열들 (거래·계좌·카드 …)
   // id 를 가진 레코드 배열들
-  var ID_LISTS = ['inbody', 'weights', 'workouts', 'shifts', 'resets', 'nutriPlans', 'chat'];
+  var ID_LISTS = ['inbody', 'weights', 'workouts', 'shifts', 'resets', 'nutriPlans', 'chat', 'mindTests', 'mindActions'];
   // 날짜 키로 찾는 맵들 — 날짜마다 따로 3-way 판정한다
   var KEY_MAPS = ['weeks', 'days', 'settings', 'profile', 'money', 'aiCache'];
   // 기기마다 따로 만드는 캐시(AI 브리핑 문장) — 충돌로 치지 않는다
