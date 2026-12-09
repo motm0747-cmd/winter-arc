@@ -318,16 +318,16 @@ export function workoutDone(w) {
  * 단백질 블록 — 집에 있는 것 위주. 값은 흔한 제품 기준의 대략치라
  * 설정에서 실제 제품 라벨대로 고칠 수 있다. */
 export const DEFAULT_FOODS = [
-  { id: 'chicken', name: '닭가슴살 1팩', p: 23 },
-  { id: 'friedrice', name: '닭가슴살 볶음밥 1팩', p: 15 },
-  { id: 'egg', name: '계란 1개', p: 6 },
-  { id: 'shake', name: '단백질 쉐이크 1스쿱', p: 24 },
-  { id: 'rice', name: '햇반 1개', p: 5 },
-  { id: 'milk', name: '우유 1팩(200ml)', p: 6 },
-  { id: 'greek', name: '그릭요거트 1컵', p: 10 },
-  { id: 'tofu', name: '두부 반 모', p: 13 },
-  { id: 'meat', name: '고기 반찬 한 접시', p: 20 },
-  { id: 'meal', name: '일반식 한 끼(추정)', p: 25 }
+  { id: 'chicken', name: '닭가슴살 1팩', p: 23, k: 110 },
+  { id: 'friedrice', name: '닭가슴살 볶음밥 1팩', p: 15, k: 300 },
+  { id: 'egg', name: '계란 1개', p: 6, k: 80 },
+  { id: 'shake', name: '단백질 쉐이크 1스쿱', p: 24, k: 120 },
+  { id: 'rice', name: '햇반 1개', p: 5, k: 310 },
+  { id: 'milk', name: '우유 1팩(200ml)', p: 6, k: 130 },
+  { id: 'greek', name: '그릭요거트 1컵', p: 10, k: 100 },
+  { id: 'tofu', name: '두부 반 모', p: 13, k: 130 },
+  { id: 'meat', name: '고기 반찬 한 접시', p: 20, k: 300 },
+  { id: 'meal', name: '일반식 한 끼(추정)', p: 25, k: 700 }
 ];
 export const foodsOf = (state) => (Array.isArray(state.settings.foods) && state.settings.foods.length ? state.settings.foods : DEFAULT_FOODS);
 

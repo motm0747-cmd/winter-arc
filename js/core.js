@@ -109,7 +109,11 @@ export function defaultState() {
     resets: [],                           // {id,date,day,reason,choice,at}
     weeks: {},                            // 'YYYY-MM-DD'(월요일) → {targets,plan,review,raisedWarn}
     days: {},                             // 'YYYY-MM-DD' → {checkin,meals,sleep,hard}
-    friday: {}                            // 'YYYY-MM-DD' → {text,at,src}  — AI 문장 캐시(기기별)
+    friday: {},                           // 'YYYY-MM-DD' → {text,at,src}  — AI 문장 캐시(기기별)
+    nutriPlans: [],                       // FRIDAY와 합의한 기간별 식단 목표 {id,from,to,label,kcal,protein,fat,carbs,why,src,at}
+    chat: [],                             // FRIDAY 대화 {id,topic:'food'|'money',role:'me'|'fri',text,at,proposal?}
+    money: {},                            // 급여 설정·저축 목표 (money.js moneyOf 가 기본값을 채움)
+    aiCache: {}                           // 'food:YYYY-MM-DD' 같은 키 → {text,sig,at}  — AI 검토 결과
   };
 }
 
@@ -128,6 +132,10 @@ export function normalize(raw) {
   if (!Array.isArray(out.settings.shiftWords)) out.settings.shiftWords = d.settings.shiftWords.slice();
   if (!Array.isArray(out.settings.tutorWords)) out.settings.tutorWords = d.settings.tutorWords.slice();
   if (!Array.isArray(out.settings.calendars)) out.settings.calendars = [];
+  out.chat = arr(s.chat).filter((m) => m && typeof m === 'object' && typeof m.text === 'string' && m.topic).map((m) => (m.id ? m : { ...m, id: uid() }));
+  out.nutriPlans = arr(s.nutriPlans).filter((p) => p && isYmd(p.from) && isYmd(p.to) && num(p.kcal) > 0).map((p) => (p.id ? p : { ...p, id: uid() }));
+  out.money = obj(s.money);
+  out.aiCache = obj(s.aiCache);
   if (!Array.isArray(out.settings.icsHidden)) out.settings.icsHidden = [];
   if (out.settings.icsUrl && !out.settings.calendars.length) {
     out.settings.calendars = [{ id: 'cal-legacy', name: '캘린더', url: String(out.settings.icsUrl), role: 'auto' }];

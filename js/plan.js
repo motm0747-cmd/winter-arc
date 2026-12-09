@@ -11,7 +11,8 @@
  * ═══════════════════════════════════════════════════════════════════════ */
 import { addDays, diffDays, weekDays, weekStart, uid, num, clamp, day as dayOf, spanHours, toMin, dow } from './core.js';
 import { ARC, phaseOf } from './arc.js';
-import { workoutOn, workoutDone, proteinOf, targets as nutriTargets } from './health.js';
+import { workoutOn, workoutDone, proteinOf } from './health.js';
+import { targetsFor } from './nutrition.js';
 
 export const METRICS = {
   workout: { name: '운동', unit: '회', min: 2 },
@@ -124,7 +125,7 @@ export function planWeek(state, ws, fromDate) {
 
 /* ── 하루·한 주 상태 ── */
 export function proteinTarget(state, date) {
-  const t = nutriTargets(state, phaseOf(date));
+  const t = targetsFor(state, date);
   return t ? t.protein : (num(state.profile.proteinTarget) || 140);
 }
 export const proteinHit = (state, date) => proteinOf(state.days[date]) >= proteinTarget(state, date) * 0.9;

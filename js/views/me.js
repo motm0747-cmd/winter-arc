@@ -102,8 +102,8 @@ export function render(ctx) {
 
   const foods = foodsOf(state);
   const foodsCard = `<section class="card"><h2 class="sec">단백질 블록</h2>
-    <p class="tiny sub">집에 있는 제품 라벨대로 고쳐 두면 정확해져요.</p>
-    <ul class="foods-edit">${foods.map((f, i) => `<li><input data-fn="${i}" value="${esc(f.name)}" maxlength="24" aria-label="이름"><input data-fp="${i}" type="number" inputmode="numeric" min="0" max="100" value="${esc(f.p)}" aria-label="단백질 g"><span>g</span></li>`).join('')}</ul>
+    <p class="tiny sub">집에 있는 제품 라벨대로 고쳐 두면 FRIDAY의 계산과 조언이 정확해져요.</p>
+    <ul class="foods-edit">${foods.map((f, i) => `<li><input data-fn="${i}" value="${esc(f.name)}" maxlength="24" aria-label="이름"><input data-fp="${i}" type="number" inputmode="numeric" min="0" max="100" value="${esc(f.p)}" aria-label="단백질 g"><span>g</span><input data-fk="${i}" type="number" inputmode="numeric" min="0" max="3000" value="${esc(f.k ?? '')}" placeholder="kcal" aria-label="칼로리"><span>kcal</span></li>`).join('')}</ul>
     <div class="row gap mt-s"><button class="btn ghost sm" data-act="m-food-add">+ 추가</button><button class="btn primary sm grow" data-act="m-foods">저장</button><button class="btn ghost sm" data-act="m-foods-reset">기본값</button></div>
   </section>`;
 
@@ -225,14 +225,15 @@ export const actions = {
   'm-syncnow': (ctx) => { S().syncNow().then(() => toast('동기화했어요')).catch((e) => toast(e.message || '동기화 실패')).finally(() => ctx.render()); },
   'm-food-add': (ctx) => {
     const list = foodsOf(ctx.state).map((f) => ({ ...f }));
-    list.push({ id: uid(), name: '새 음식', p: 10 });
+    list.push({ id: uid(), name: '새 음식', p: 10, k: 150 });
     ctx.state.settings.foods = list; ctx.save(); ctx.render();
   },
   'm-foods': (ctx) => {
     const list = foodsOf(ctx.state).map((f, i) => ({
       ...f,
       name: (document.querySelector(`[data-fn="${i}"]`)?.value || f.name).trim() || f.name,
-      p: Math.max(0, Math.min(100, Math.round(num(document.querySelector(`[data-fp="${i}"]`)?.value, f.p))))
+      p: Math.max(0, Math.min(100, Math.round(num(document.querySelector(`[data-fp="${i}"]`)?.value, f.p)))),
+      k: Math.max(0, Math.min(3000, Math.round(num(document.querySelector(`[data-fk="${i}"]`)?.value, f.k || 0))))
     }));
     ctx.state.settings.foods = list; ctx.save(); toast('저장했어요');
   },

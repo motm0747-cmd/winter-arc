@@ -13,12 +13,13 @@ import * as Train from './views/train.js';
 import * as Food from './views/food.js';
 import * as Week from './views/week.js';
 import * as Me from './views/me.js';
+import * as Money from './views/money.js';
 import * as Onboard from './views/onboard.js';
 
-const VIEWS = { today: Today, train: Train, food: Food, week: Week, me: Me };
+const VIEWS = { today: Today, train: Train, food: Food, week: Week, money: Money, me: Me };
 const ICS_CACHE = 'arc_ics_cache';
 const ACTIONS = {
-  ...Today.actions, ...Train.actions, ...Food.actions, ...Week.actions, ...Me.actions, ...Onboard.actions,
+  ...Today.actions, ...Train.actions, ...Food.actions, ...Week.actions, ...Money.actions, ...Me.actions, ...Onboard.actions,
   'sheet-close': () => closeSheet(),
   tab: (ctx, el) => ctx.go(el.dataset.v)
 };
@@ -97,7 +98,10 @@ document.addEventListener('change', (e) => {
   const fn = ACTIONS[el.dataset.actChange];
   if (fn) { try { fn(ctx, el, e); } catch (err) { console.error(err); toast('처리하다 문제가 생겼어요.'); } }
 });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && sheetOpen()) closeSheet();
+  if (e.key === 'Enter' && !e.isComposing && e.target && e.target.id === 'f-say') { e.preventDefault(); ACTIONS['f-say'](ctx); }
+});
 
 /* ── 캘린더: Supabase 함수가 링크를 대신 받아 오고, 해석은 기기에서 ──
  * 캘린더가 여러 개면 동시에 받아 오고, 캘린더마다 30분 캐시. 하나가 실패해도 나머지는 보여 준다. */

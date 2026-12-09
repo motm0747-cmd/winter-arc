@@ -123,7 +123,7 @@ const DATES = ['2026-12-09T08:00:00', '2026-12-18T08:00:00', '2026-12-27T21:00:0
 for (const now of DATES) {
   await step(`전 화면 훑기 ${now}`, async () => {
     const { ctx, page, errors } = await open(browser, { now, state: richState() });
-    for (const v of ['today', 'train', 'food', 'week', 'me']) {
+    for (const v of ['today', 'train', 'food', 'week', 'money', 'me']) {
       await tab(page, v); await page.waitForTimeout(30);
       await scan(page, `${now} ${v}`);
     }
@@ -131,7 +131,7 @@ for (const now of DATES) {
     const sheets = [
       ['today', '[data-act="checkin"]'], ['food', '[data-act="f-add"]'], ['week', '[data-act="w-targets"]'],
       ['week', '[data-act="w-day"]:not([disabled])'], ['week', '[data-act="w-shift"]'], ['week', '[data-act="w-mind"]'],
-      ['week', '[data-act="open-review"]'], ['me', '[data-act="m-inbody"]'], ['today', '[data-act="hard"]'],
+      ['week', '[data-act="open-review"]'], ['me', '[data-act="m-inbody"]'], ['money', '[data-act="mo-goal-edit"]'], ['food', '[data-act="f-manual"]'], ['train', '[data-act="t-check"]'], ['today', '[data-act="hard"]'],
       ['today', '[data-act="open-review"]'], ['today', '[data-act="rc-reason"]']
     ];
     for (const [v, sel] of sheets) {
@@ -224,11 +224,11 @@ await step('식사 기록 → 단백질 합계 → 오늘의 세 가지 반영',
   await tab(page, 'food');
   await page.click('[data-act="f-add"]');
   await page.click('[data-food="chicken"]'); await page.click('[data-food="chicken"]'); await page.click('[data-food="egg"]');
-  assert.equal(await page.innerText('#f-sum'), '52g');
+  assert.equal(await page.innerText('#f-sum'), '52g · 300kcal');
   await shot(page, '06-food-add');
   await page.click('#f-save');
   await page.waitForTimeout(50);
-  assert.match(await page.innerText('#view'), /52 \/ 155g/);
+  assert.match(await page.innerText('#view'), /단백질 52 \/ 155g · 약 300/);
   await tab(page, 'today');
   assert.match(await page.innerText('.todo'), /단백질 52 \/ 155g/);
   await tab(page, 'food'); await shot(page, '07-food');
@@ -291,7 +291,7 @@ await step('저녁 체크인 → 저장 → 다음 날 브리핑에 반영', asy
 for (const raw of ['{not json', '"text"', '[]', JSON.stringify({ profile: { setupDone: true }, workouts: 'x', days: { a: 1 }, weeks: { '2027-01-11': { plan: null } } })]) {
   await step(`깨진 저장소에서도 뜬다: ${raw.slice(0, 24)}`, async () => {
     const { ctx, page, errors } = await open(browser, { now: '2027-01-14T09:00:00', raw });
-    for (const v of ['today', 'train', 'food', 'week', 'me']) {
+    for (const v of ['today', 'train', 'food', 'week', 'money', 'me']) {
       if (await page.$('.onboard')) break;
       await tab(page, v); await scan(page, `깨진 ${v}`);
     }
@@ -410,6 +410,87 @@ await step('캘린더 여러 개 연결 → 근무 자동 반영 → 역할 변�
   await page.locator('[data-act="m-cal-rm"]').first().click();
   await page.click('#cf-ok');
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).settings.calendars.length === 2);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+const stubAI = () => {
+  window.__prompts = [];
+  window.Sync.aiReady = () => true;
+  window.Sync.signedIn = () => true;
+  window.Sync.callAI = async (p) => {
+    window.__prompts.push(p);
+    await new Promise((r) => setTimeout(r, 30));
+    if (/한 끼씩 정리|"meal"/.test(p) && /말로/.test(p)) return '```json\n{"meal":{"slot":"점심","kind":"normal","items":[{"name":"순대국밥","p":25,"kcal":700},{"name":"공기밥 반","p":3,"kcal":150}],"note":"국물은 반만"}}\n```';
+    if (/"goal"/.test(p)) return '보스, 개강 전까지 이 정도면 현실적이에요.\n```json\n{"goal":{"name":"개강 전 저축","amount":800000,"due":"2027-03-01","start":0,"why":"주 2회 근무 기준"}}\n```';
+    if (/"periods"/.test(p)) return 'PT 3주는 유지로 몸을 적응시키고, 그다음 천천히 내려가요.\n```json\n{"proposal":{"periods":[{"from":"2027-01-12","to":"2027-01-24","label":"적응 유지","kcal":2700,"protein":160,"fat":70,"why":"운동 적응"},{"from":"2027-01-25","to":"2027-02-21","label":"1차 감량","kcal":1200,"protein":90,"fat":20,"why":"천천히"}],"checkin":"2027-01-18"}}\n```';
+    return '보스, 단백질은 잘 챙겼어요. 저녁엔 채소를 한 줌 더해요.';
+  };
+};
+const flowFixture = { tx: [
+  { id: 1, type: 'expense', date: '2027-01-03', amount: 45000, cat: '식비', memo: '비밀메모' },
+  { id: 2, type: 'expense', date: '2026-12-10', amount: 600000, cat: '쇼핑' },
+  { id: 3, type: 'income', date: '2027-01-10', amount: 500000, cat: '아르바이트' }],
+  accounts: [{ id: 'a', type: 'checking', balance: 900000 }], fixed: [], goals: [] };
+
+await step('식단: FRIDAY와 목표 대화 → 제안 수정 → 적용 · 말로 기록 · 검토', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T19:00:00', state: richState() });
+  await page.evaluate(stubAI);
+  await tab(page, 'food');
+  await page.click('[data-act="f-talk"]');
+  await page.waitForSelector('.prop [data-apply]');              // 첫 인사에 바로 제안
+  await shot(page, '15-food-talk');
+  const notes = await page.locator('.prop').last().innerText();
+  assert.match(notes, /적응 유지/); assert.match(notes, /1차 감량/);
+  assert.match(notes, /내리지 않아요/); assert.match(notes, /근육 유지 하한/);                   // 1200kcal 제안은 고쳐서 보여 줌
+  await page.locator('.prop [data-apply]').last().click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).nutriPlans.length === 2);
+  const plans = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')).nutriPlans);
+  assert.ok(plans[1].kcal > 1500 && plans[1].protein > 110 && plans[1].fat > 40, JSON.stringify(plans[1]));   // 1200/90/20 제안은 안전선까지 올림
+  const prompt = await page.evaluate(() => window.__prompts[0]);
+  assert.ok(prompt.length <= 12000);
+  await closeSheet(page);
+  assert.match(await page.locator('#view').innerText(), /적응 유지/);
+  // 말로 기록
+  await page.fill('#f-say', '점심에 순대국밥 먹었어');
+  await page.click('[data-act="f-say"]');
+  await page.waitForSelector('#ai-save');
+  await page.click('#ai-save');
+  await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('arc_v1')).days).some((d) => (d.meals || []).some((m) => m.ai && m.kcal === 850)));
+  // 검토
+  await page.click('[data-act="f-review"]');
+  await page.waitForFunction(() => /채소/.test(document.querySelector('#view').innerText));
+  await shot(page, '16-food-review');
+  await scan(page, '식단 AI');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step('돈: Flow 가계부(읽기 전용) · 월급 예상 · FRIDAY와 저축 목표', async () => {
+  const st = richState();
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T21:00:00', state: st });
+  await page.evaluate((fx) => {
+    window.__flowReads = 0;
+    const q = { select: () => q, limit: () => q, maybeSingle: async () => { window.__flowReads++; return { data: { data: fx, updated_at: '2027-01-12T10:00:00Z' }, error: null }; } };
+    window.Sync.client = { from: (t) => { if (t !== 'flow_state') throw new Error('wrong table'); return q; }, functions: { invoke: async () => ({ data: {} }) } };
+  }, flowFixture);
+  await page.evaluate(stubAI);
+  await tab(page, 'money');
+  await page.waitForFunction(() => /식비/.test(document.querySelector('#view').innerText));
+  const txt = await page.locator('#view').innerText();
+  assert.match(txt, /급여|월급/); assert.doesNotMatch(txt, /비밀메모|NaN|undefined/);
+  const cache = await page.evaluate(() => localStorage.getItem('arc_flow_cache'));
+  assert.doesNotMatch(cache, /비밀메모/);
+  await shot(page, '17-money');
+  await page.locator('[data-act="mo-talk"]').first().click();
+  await page.waitForSelector('.prop [data-apply]');
+  await page.locator('.prop [data-apply]').last().click();
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem('arc_v1')).money.goal || {}).amount === 800000);
+  assert.ok((await page.evaluate(() => window.__prompts.join('\n'))).indexOf('비밀메모') < 0);
+  await closeSheet(page);
+  assert.match(await page.locator('#view').innerText(), /개강 전 저축/);
+  await shot(page, '18-money-goal');
+  await scan(page, '돈 탭');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -22,9 +22,13 @@ It's part of the FRIDAY project, and FRIDAY calls you "보스" (boss).
 
 - **Today**: D‑day and phase, recovery card, FRIDAY morning briefing (calendar, shifts, sleep), "today's three things" (workout, protein, check‑in), daily quote (every quote has a verifiable source).
 - **Workout**: freely editable routine for each split (reorder, supersets, bodyweight exercises, alternative-exercise notes). **FRIDAY routine check** gives weekly sets per muscle, estimated session length and order/balance tips, plus optional AI advice. Today's suggested routine by split, with double progression (upper body +2.5 kg, lower body +5 kg). Set logging (weight × reps × RPE), the previous session's numbers, a strength‑drop warning during the cut, deload weeks, a PT session counter.
-- **Food**: phase targets (maintenance → −500 kcal), meal logging in protein "blocks" (clean / regular / free meal), weekly bars, 7‑day average weight trend.
+- **Food**: targets are **agreed with FRIDAY in conversation**, not fixed up front. FRIDAY proposes calories/protein/fat per period (e.g. "adapt · maintenance" → "first cut"), you can edit the numbers on the proposal card, and safety rules check them before anything is saved (calories ≥ max(BMR, maintenance − 1000), protein ≥ 1.6 g/kg, fat ≥ 0.6 g/kg, warning when weekly loss exceeds 1 %). FRIDAY sets a check‑in date and asks to talk again when it arrives, when a period ends or when the phase changes. **Log by describing** ("lunch: gukbap, dinner: 2 chicken breasts") → FRIDAY estimates protein/kcal per item → you confirm and save. **FRIDAY diet review** of today's meals (automatic once per evening once two or more meals are logged) and a weekly look‑back. Protein blocks, weekly bars and the 7‑day weight trend remain as before. Without login, a rule‑based default plan can be applied by hand.
+- **Money**: next part‑time paycheck (net estimate and pay date) computed from synced shifts with minimum wage, unpaid breaks, night premium, weekly holiday pay and employee social‑insurance shares; tutoring income; a read‑only summary of the FRIDAY Flow account book (this month vs the 3‑month average, top categories, cash); a savings goal set with FRIDAY in conversation, with feasibility checked by rules (on track / tight / stretch / hard); an AI money briefing.
 - **This week**: base/stretch progress, daily schedule (shifts and planned workouts), adding shifts, auto‑reschedule, calendar import, review, adjustment history, mindset cards.
 - **Me**: profile, InBody history, sync, calendar link, AI toggle, protein block editor, backup and restore.
+
+### How FRIDAY uses AI
+Rules calculate, FRIDAY talks and proposes. Every AI proposal comes back as JSON, is validated and clamped by rules, and changes nothing until you tap "apply". Prompts stay under the 12,000‑character limit of the shared `ai` edge function. Never sent: check‑in diary notes, calendar event titles, Flow transaction memos (Flow data is read only and only a summary is cached for 30 minutes).
 
 ### Arc phases
 | Dates | Phase | Diet |
@@ -69,11 +73,18 @@ npm test              # unit tests + Playwright run on an iPhone‑sized screen
 ## Roadmap
 
 - **Phase 1.5**: 8 AM morning push (Web Push with VAPID + Supabase cron). Needs iOS 16.4+ and the app on the home screen.
-- **Phase 2 · Money agent**: read income, spending and savings goals from FRIDAY Flow, and show weekly shift hours with the expected pay and feasibility.
+- ~~Phase 2 · Money agent~~: done (pay estimate, Flow read‑only summary, savings goal with FRIDAY).
+- **Phase 1.5b**: KakaoTalk "send to me" notifications as an alternative to Web Push.
 - **Phase 3 · Mental agent**: periodic PHQ‑9 / GAD‑7 self‑checks with interpretation, stress patterns, and a warmer coaching tone.
 - **Academic agent**: prep for the new semester.
 
 ## References
+
+Pay rules (estimates only; your payslip wins):
+- Minimum Wage Commission / Ministry of Employment and Labor: hourly minimum wage ₩10,320 (2026), ₩10,700 (2027).
+- Labor Standards Act art. 54 (breaks), art. 56 (night work +50 %, workplaces with 5+ employees), art. 55 (weekly paid holiday, 15 h+/week).
+- Employee shares: national pension 4.75 % (2026) → 5 % (2027, pension reform); health insurance 3.595 % (rate frozen for 2027); long‑term care 13.14 % → 13.90 % of the health premium; employment insurance 0.9 %. No deductions shown under 60 h/month (simplified).
+
 
 - Mifflin MD, St Jeor ST et al. (1990). *Am J Clin Nutr* 51(2):241–247. BMR formula.
 - Helms ER, Aragon AA, Fitschen PJ (2014). *J Int Soc Sports Nutr* 11:20. Rate of weight loss and protein intake for natural bodybuilders.

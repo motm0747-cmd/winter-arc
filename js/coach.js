@@ -8,6 +8,7 @@
 import { addDays, weekStart, dow, spanHours, toMin, esc } from './core.js';
 import { arcInfo, phaseOf, weekLabel } from './arc.js';
 import { targets, SPLITS, workoutOn, workoutDone, proteinOf, mealCounts, weightTrend, rateAdvice } from './health.js';
+import { targetsFor } from './nutrition.js';
 import { ensureWeek, weekProgress, shiftsOn, isTrain, chain, missedDays, proteinTarget } from './plan.js';
 
 export function greeting(hour, name = '보스') {
@@ -38,7 +39,7 @@ export function morningReport(state, date, events, hour = 8) {
   const w = ensureWeek(state, ws);
   const prog = weekProgress(state, ws, date);
   const plan = w.plan[date] || 'rest';
-  const t = targets(state, phase);
+  const t = targetsFor(state, date);
   const y = addDays(date, -1);
   const yRec = state.days[y] || {};
   const tRec = state.days[date] || {};
@@ -99,7 +100,7 @@ export function morningReport(state, date, events, hour = 8) {
   const nl = [];
   if (t) {
     if (sun) nl.push('오늘은 자유식. 단백질만 챙기면 계획대로예요.');
-    else nl.push(`${t.cut ? '감량기' : '유지기'} 목표 약 ${t.kcal.toLocaleString()}kcal · 단백질 ${t.protein}g`);
+    else nl.push(`${t.src === 'friday' ? `「${t.plan.label}」` : t.cut ? '감량기' : '유지기'} 목표 약 ${t.kcal.toLocaleString()}kcal · 단백질 ${t.protein}g${t.src === 'friday' ? '' : ' (기본 계산값 — 식단 탭에서 FRIDAY와 정해요)'}`);
     if (!sun) nl.push('일반식 한 끼가 생겨도 괜찮아요 — 다음 끼니 단백질만 맞추면 됩니다.');
   } else nl.push('프로필(키·출생 연도·체중)을 넣으면 칼로리·단백질 목표를 계산해요.');
   const tr = weightTrend(state, date);

@@ -458,3 +458,159 @@ test('예전 단일 캘린더 링크는 목록으로 옮긴다', () => {
   assert.equal(n.settings.calendars[0].role, 'auto');
   assert.equal(normalize({ settings: { routines: [1, 2] } }).settings.routines, null);
 });
+
+/* ── FRIDAY 엔진 ── */
+import { extractJson, speech, buildChat, pushChat, chatOf, PROMPT_MAX } from '../js/friday.js';
+import { targetsFor, guard, readProposal, applyProposal, plansOf, talkDue, readMeal, ruleProposal, targetChatPrompt, mealReviewPrompt, nutritionFacts } from '../js/nutrition.js';
+import { shiftPay, nightHours, monthPay, monthTutor, summarizeFlow, goalCheck, incomeUntil, readGoal, moneyFacts, moneyOf } from '../js/money.js';
+
+test('FRIDAY: JSON 꺼내기·말만 남기기·긴 대화 줄이기', () => {
+  const t = '좋아요 보스.\n```json\n{"proposal":{"periods":[]}}\n```';
+  assert.deepEqual(extractJson(t), { proposal: { periods: [] } });
+  assert.equal(speech(t), '좋아요 보스.');
+  assert.deepEqual(extractJson('앞말 {"goal":{"amount":1}} 끝'), { goal: { amount: 1 } });
+  assert.equal(extractJson('그냥 말'), null);
+  assert.equal(extractJson('```json\n{깨짐\n```'), null);
+  const s = person();
+  for (let i = 0; i < 60; i++) pushChat(s, 'food', i % 2 ? 'fri' : 'me', '아주 긴 대화 '.repeat(40) + i);
+  assert.equal(chatOf(s, 'food').length, 40);                 // 오래된 건 정리
+  const p = buildChat({ role: 'r', facts: 'f', rules: 'x', history: chatOf(s, 'food'), user: '마지막 말', task: 't' });
+  assert.ok(p.length <= PROMPT_MAX);
+  assert.match(p, /마지막 말/); assert.match(p, /59/);           // 최근 대화는 남는다
+});
+
+test('식단 목표: 합의 전엔 기본값, 합의하면 기간별로 우선', () => {
+  const s = person();
+  const d = '2027-01-12';
+  const base = targetsFor(s, d);
+  assert.equal(base.src, 'rule'); assert.equal(base.kcal, 2330);
+  assert.equal(talkDue(s, '2026-12-21').due, true);
+  const prop = readProposal(s, '2026-12-21', { proposal: { periods: [
+    { from: '2026-12-21', to: '2027-01-10', label: '적응 유지', kcal: 2800, protein: 160, fat: 70, carbs: 380, why: 'PT 동안 유지' },
+    { from: '2027-01-11', to: '2027-01-31', label: '1차 감량', kcal: 2350, protein: 170, fat: 60 }
+  ], checkin: '2026-12-28' } });
+  assert.equal(prop.periods.length, 2);
+  assert.equal(prop.periods[1].carbs, Math.round((2350 - 170 * 4 - 60 * 9) / 4 / 5) * 5);   // 탄수는 칼로리에서 맞춤
+  applyProposal(s, prop, '2026-12-21');
+  const t = targetsFor(s, d);
+  assert.equal(t.src, 'friday'); assert.equal(t.kcal, 2350); assert.equal(t.protein, 170); assert.equal(t.plan.label, '1차 감량');
+  assert.equal(talkDue(s, '2026-12-22').due, false);
+  assert.equal(talkDue(s, '2026-12-28').due, true);           // 약속한 점검일
+  // 새 합의가 겹치면 옛 목표를 잘라 낸다 (지난 부분은 기록으로)
+  const p2 = readProposal(s, '2027-01-04', { periods: [{ from: '2027-01-04', to: '2027-01-17', label: '조정', kcal: 2600, protein: 165, fat: 65 }] });
+  applyProposal(s, p2, '2027-01-04');
+  assert.equal(targetsFor(s, '2027-01-03').plan.label, '적응 유지');
+  assert.equal(targetsFor(s, '2027-01-05').plan.label, '조정');
+  assert.equal(targetsFor(s, '2027-01-20').plan.label, '1차 감량');
+  assert.ok(plansOf(s).every((p) => p.from <= p.to));
+});
+
+test('식단 목표: 안전 범위 — 너무 낮은 칼로리·단백질은 고쳐서 적용', () => {
+  const s = person();
+  const g = guard(s, '2027-01-12', { kcal: 1200, protein: 90, fat: 20 });
+  assert.equal(g.kcal, 1830);                                  // max(기초대사 1825, 유지−1000 1830)
+  assert.equal(g.protein, 130); assert.equal(g.fat, 50);
+  assert.ok(g.notes.filter((n) => n.hard).length >= 3);
+  const fast = guard(s, '2027-01-12', { kcal: 1900, protein: 170, fat: 60 });
+  assert.ok(fast.notes.some((n) => /권장/.test(n.text)));      // 주당 1% 넘는 감량 경고
+  assert.equal(readProposal(s, '2027-01-12', { periods: [{ from: 'x', to: 'y' }] }), null);
+  // 과거 날짜는 오늘부터, Arc 끝 넘으면 잘림
+  const r = readProposal(s, '2027-02-20', { periods: [{ from: '2027-02-01', to: '2027-04-01', label: 'x', kcal: 2500, protein: 160, fat: 65 }] });
+  assert.equal(r.periods[0].from, '2027-02-20'); assert.equal(r.periods[0].to, '2027-03-01');
+  const rp = ruleProposal(s, '2026-12-21');
+  assert.ok(rp.periods.length >= 3 && rp.periods.every((p) => p.kcal > 0));
+});
+
+test('식단: 말로 기록 결과 정리 · 프롬프트에 체크인 메모가 없다', () => {
+  const m = readMeal({ meal: { slot: '점심', kind: 'normal', items: [{ name: '순대국밥', p: 25, kcal: 712 }, { name: '', p: 3 }, { name: '공기밥', p: -5, kcal: 99999 }] } }, '저녁');
+  assert.equal(m.items.length, 2); assert.equal(m.items[0].kcal, 710); assert.equal(m.items[1].p, 0); assert.equal(m.items[1].kcal, 2500);
+  assert.equal(readMeal({ meal: { items: [] } }, '점심'), null);
+  assert.equal(readMeal({ meal: { slot: '야식', items: [{ name: '라면', p: 10, kcal: 500 }] } }, '간식').slot, '간식');
+  const s = person();
+  checkin(s, '2027-01-11', 2); s.days['2027-01-11'].checkin.note = '비밀일기내용';
+  s.days['2027-01-12'] = { meals: [{ kind: 'clean', p: 40, kcal: 500, items: ['닭가슴살 1팩'], slot: '점심' }] };
+  [targetChatPrompt(s, '2027-01-12', [], ''), mealReviewPrompt(s, '2027-01-12', 19), nutritionFacts(s, '2027-01-12')].forEach((p) => {
+    assert.doesNotMatch(p, /비밀일기내용|undefined|NaN/);
+    assert.ok(p.length <= PROMPT_MAX);
+  });
+  assert.match(mealReviewPrompt(s, '2027-01-12', 19), /닭가슴살 1팩/);
+});
+
+test('월급: 휴게 무급·야간수당·주휴수당·4대보험', () => {
+  const s = person();
+  const m = moneyOf(s);
+  assert.equal(nightHours('18:00', '23:00'), 1);
+  assert.equal(nightHours('22:00', '06:00'), 8);
+  assert.equal(nightHours('05:00', '09:00'), 1);
+  const p = shiftPay({ date: '2027-01-05', kind: 'work', start: '18:00', end: '23:00' }, m);
+  assert.equal(p.hours, 4.5);                                   // 5시간 − 휴게 30분
+  assert.equal(p.base, Math.round(4.5 * 10700));
+  assert.equal(p.night, Math.round(1 * 0.9 * 10700 * 0.5));      // 야간 1시간 × (4.5/5)
+  assert.equal(shiftPay({ date: '2026-12-05', kind: 'work', start: '10:00', end: '15:00' }, m).base, Math.round(4.5 * 10320));
+  assert.equal(shiftPay({ date: '2027-01-05', kind: 'tutor', start: '19:00', end: '21:00' }, m).pay, 60000);
+  // 1월: 매주 월·수·금 18-23 (주 13.5시간 → 주휴 없음) → 주 3회 + 토 1회면 주휴 있음
+  const today = '2027-01-01';
+  for (let d = '2027-01-04'; d <= '2027-01-31'; d = addDays(d, 1)) {
+    const w = new Date(d + 'T12:00:00').getDay();
+    if ([1, 3, 5].includes(w)) s.shifts.push({ id: 'w' + d, date: d, kind: 'work', start: '18:00', end: '23:00' });
+  }
+  s.money = { weeklyWork: 15 };
+  const jan = monthPay(s, '2027-01', today);
+  assert.equal(jan.payDate, '2027-02-10');
+  assert.ok(jan.hours > 0 && jan.gross > 0 && jan.net === jan.gross);   // 보험 없음
+  const noHol = jan.holidayWeeks.filter((w) => !w.est).length;
+  assert.equal(noHol, 0);                                         // 주 13.5시간 → 주휴 없음
+  s.shifts.push({ id: 'sat', date: '2027-01-09', kind: 'work', start: '10:00', end: '15:00' });
+  const jan2 = monthPay(s, '2027-01', today);
+  assert.ok(jan2.holidayWeeks.some((w) => w.ws === '2027-01-04' && w.pay === Math.round((18 / 40) * 8 * 10700)));
+  s.money.insuredFrom = '2027-01-01';
+  const jan3 = monthPay(s, '2027-01', today);
+  if (jan3.hours + jan3.estHours >= 60) {
+    assert.equal(jan3.ded.pension, Math.floor(jan3.gross * 0.05 / 10) * 10);
+    assert.equal(jan3.ded.ltc, Math.floor(jan3.ded.health * 0.139 / 10) * 10);
+    assert.ok(jan3.net < jan3.gross);
+  }
+  assert.doesNotMatch(JSON.stringify(jan3), /NaN|null,"net"/);
+  const tu = monthTutor(s, '2027-01', today);
+  assert.equal(tu.pay, 0 + Math.round(tu.estHours * 30000));
+});
+
+test('Flow 가계부 요약 · 저축 목표 가능성', () => {
+  const raw = {
+    tx: [
+      { id: 1, type: 'expense', date: '2026-11-03', amount: 300000, cat: '식비', memo: '비밀가게' },
+      { id: 2, type: 'expense', date: '2026-10-03', amount: 500000, cat: '쇼핑' },
+      { id: 3, type: 'income', date: '2026-12-10', amount: 400000, cat: '아르바이트' },
+      { id: 4, type: 'expense', date: '2026-12-02', amount: 90000, cat: '카페/간식' },
+      { id: 5, type: 'expense', date: '2026-12-05', amount: 60000, cat: '식비' },
+      { id: 6, type: 'discount', date: '2026-12-06', amount: 10000, cat: '청구할인' },
+      { id: 7, type: 'transfer', date: '2026-12-06', amount: 999999 },
+      { id: 8, type: 'expense', date: 'bad', amount: 1 }
+    ],
+    fixed: [{ kind: 'expense', name: '통신', amount: 50000, day: 25 }, { kind: 'expense', name: '끝남', amount: 9999, to: '2026-01-01' }],
+    accounts: [{ id: 'a', type: 'checking', balance: 700000, cur: 'KRW' }, { id: 'b', type: 'invest', balance: 99999999 }, { id: 'c', type: 'saving', balance: 300000 }],
+    goals: [{ name: '여행', target: 1000000, accountId: 'c' }]
+  };
+  const f = summarizeFlow(raw, '2026-12-09');
+  assert.equal(f.cur.exp, 140000); assert.equal(f.cur.inc, 400000);
+  assert.equal(f.avgExp, 400000);                                 // 10·11월 평균 (9월은 비어 있음)
+  assert.equal(f.fixedExp, 50000); assert.equal(f.cash, 1000000);
+  assert.equal(f.goals[0].saved, 300000);
+  assert.deepEqual(f.topCats[0], ['카페/간식', 90000]);
+  assert.doesNotMatch(JSON.stringify(f), /비밀가게/);               // 메모는 요약에 없다
+  assert.equal(summarizeFlow(null, '2026-12-09').txCount, 0);
+
+  const s = person();
+  assert.equal(readGoal({ goal: { amount: 500 } }, '2026-12-09'), null);
+  const g = readGoal({ goal: { name: '개강 전 저축', amount: 1234567, due: '2027-03-01', start: 100000 } }, '2026-12-09');
+  assert.equal(g.amount, 1235000);
+  s.money = { goal: g, weeklyWork: 10, weeklyTutor: 6 };
+  const gc = goalCheck(s, f, '2026-12-09');
+  assert.equal(gc.need, 1135000);
+  assert.ok(gc.inc.sum > 0 && gc.out.sum > 0);
+  assert.ok(['ok', 'tight', 'stretch', 'hard'].includes(gc.level));
+  assert.equal(goalCheck(s, null, '2026-12-09').level, 'unknown');
+  const facts = moneyFacts(s, f, '2026-12-09');
+  assert.doesNotMatch(facts, /비밀가게|undefined|NaN/);
+  assert.match(facts, /개강 전 저축/);
+});
