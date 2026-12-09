@@ -1,0 +1,332 @@
+/* 전 화면 훑기 — 아이폰 화면 크기에서 모든 탭·시트를 여러 날짜·데이터로 열어
+ * 깨진 글자(NaN·undefined…)와 예외를 잡는다. 주요 흐름(처음 시작, 놓친 날 조정,
+ * 세트 기록, 식사 기록, 회고)도 실제로 눌러 본다.
+ * 실행: node tests/run.mjs  (정적 서버를 직접 띄운다) */
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const require = createRequire(import.meta.url);
+const { chromium, devices } = require('playwright');
+const BASE = process.env.ARC_BASE || 'http://127.0.0.1:8311';
+const SHOTS = process.env.ARC_SHOTS || '';
+const BAD = /NaN|undefined|Infinity|\[object Object\]|null(?![a-z])/;
+
+const device = devices['iPhone 15 Pro Max'] || devices['iPhone 14 Pro Max'] || devices['iPhone 13 Pro Max'];
+let failures = 0;
+const results = [];
+async function step(name, fn) {
+  try { await fn(); results.push(`  ✓ ${name}`); }
+  catch (e) { failures++; results.push(`  ✗ ${name}\n      ${String(e.message || e).split('\n').slice(0, 6).join('\n      ')}`); }
+  console.log(results[results.length - 1]);
+}
+
+/* ── 데이터 ── */
+function richState() {
+  const s = {
+    v: 1,
+    profile: { setupDone: true, name: '보스', birthYear: 2005, sex: 'M', heightCm: 180, weeklySessions: 5, split: ['chest', 'back', 'legs', 'chest', 'back'], proteinTarget: null, ptLeft: 6 },
+    settings: { icsUrl: '', ai: true, shiftWords: ['알바', '근무', '과외', '영화관'], tutorWords: ['과외'], foods: null },
+    inbody: [{ id: 'i1', date: '2026-11-09', weight: 80, smm: 34.0, fatPct: 20.0 }, { id: 'i2', date: '2027-01-20', weight: 76.4, smm: 35.4, fatPct: 17.1 }],
+    weights: [], workouts: [], shifts: [], resets: [], weeks: {}, days: {}, friday: {}
+  };
+  const add = (d, n) => { const x = new Date(d + 'T12:00'); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`; };
+  const splits = ['chest', 'back', 'legs', 'chest', 'back'];
+  for (let i = 0; i < 70; i++) {
+    const d = add('2026-12-18', i);
+    if (i % 7 !== 2 && i % 7 !== 6 && i % 11 !== 5) {
+      const sp = splits[i % 5];
+      s.workouts.push({ id: 'w' + i, date: d, split: sp, pt: i < 10 && i % 3 === 0, sets: [
+        { ex: sp === 'legs' ? '스쿼트' : sp === 'back' ? '랫풀다운' : '벤치프레스', w: 60 + Math.floor(i / 7) * 2.5, r: 8 + (i % 3), rpe: '8' },
+        { ex: sp === 'legs' ? '스쿼트' : sp === 'back' ? '랫풀다운' : '벤치프레스', w: 60 + Math.floor(i / 7) * 2.5, r: 8, rpe: null }
+      ], cardio: sp === 'legs' ? 0 : 25, abs: true, extra: [] });
+    }
+    if (i % 4 !== 3) s.days[d] = { meals: [{ id: 'm' + i, slot: '점심', kind: i % 7 === 6 ? 'free' : i % 5 === 0 ? 'normal' : 'clean', p: 50 + (i % 4) * 30, items: ['닭가슴살 1팩 ×2'], memo: '' }], checkin: { mood: 1 + (i % 5), energy: 3, stress: 2, note: '<b>메모</b>' }, sleep: 6 + (i % 3) };
+    s.weights.push({ id: 'k' + i, date: d, kg: Math.round((78 - i * 0.03) * 10) / 10 });
+    if (i % 7 === 1) s.shifts.push({ id: 'sh' + i, date: d, kind: 'work', start: '18:00', end: '23:00', label: '영화관' });
+    if (i % 7 === 3) s.shifts.push({ id: 'st' + i, date: d, kind: 'tutor', start: '19:00', end: '21:00', label: '수학' });
+  }
+  return s;
+}
+function missedState() {
+  const s = richState();
+  s.workouts = s.workouts.filter((w) => w.date < '2026-12-21');
+  Object.keys(s.days).forEach((d) => { if (d >= '2026-12-21') delete s.days[d]; });
+  return s;
+}
+
+async function open(browser, { now, state, raw, hash = '' }) {
+  const ctx = await browser.newContext({ ...device, deviceScaleFactor: SHOTS ? 2 : 1 });
+  ctx.setDefaultTimeout(6000);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|net::ERR/.test(m.text())) errors.push(`console: ${m.text()}`); });
+  await page.route('**/*', (r) => (r.request().url().startsWith(BASE) ? r.continue() : r.abort()));
+  await page.addInitScript(([n, st, rw]) => {
+    globalThis.__ARC_NOW = n;
+    if (!sessionStorage.getItem('seeded')) {
+      sessionStorage.setItem('seeded', '1');
+      localStorage.clear();
+      if (rw != null) localStorage.setItem('arc_v1', rw);
+      else if (st) localStorage.setItem('arc_v1', JSON.stringify(st));
+    }
+  }, [now, state || null, raw ?? null]);
+  await page.goto(`${BASE}/index.html${hash}`);
+  await page.waitForSelector('#view > *');
+  return { ctx, page, errors };
+}
+
+async function scan(page, where) {
+  const txt = await page.evaluate(() => document.body.innerText);
+  const m = BAD.exec(txt);
+  assert.ok(!m, `${where}: 화면에 '${m && m[0]}' — …${m ? txt.slice(Math.max(0, m.index - 60), m.index + 40).replace(/\n/g, ' ') : ''}…`);
+}
+async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: false }); }
+const tab = (page, v) => page.click(`.tabbar [data-v="${v}"]`);
+async function closeSheet(page) { if (await page.$('#sheet-root.on')) { await page.click('.sheet-back', { position: { x: 10, y: 10 } }); } }
+
+const browser = await chromium.launch();
+
+/* 1) 처음 시작 */
+await step('처음 시작 4단계 → 오늘 화면', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2026-12-09T09:00:00' });
+  await page.waitForSelector('.onboard');
+  await shot(page, '01-onboard');
+  await page.click('[data-act="ob-next"]');
+  await page.click('[data-act="ob-save1"]');            // 빈 값 → 막아야 함
+  assert.ok(await page.$('.onboard'), '빈 값으로 넘어가면 안 됨');
+  await page.fill('#ob-by', '2005'); await page.fill('#ob-h', '180');
+  await page.fill('#ob-w', '80'); await page.fill('#ob-m', '34.0'); await page.fill('#ob-f', '20.0');
+  await page.click('[data-act="ob-save1"]');
+  await page.waitForSelector('#ob-ws');
+  await page.fill('#ob-pt', '8');
+  await page.click('[data-act="ob-save2"]');
+  await page.waitForSelector('[data-act="ob-done"]');
+  const txt = await page.innerText('.onboard');
+  assert.match(txt, /기본 4회/); assert.match(txt, /도전 5회/);
+  await page.click('[data-act="ob-done"]');
+  await page.waitForSelector('.hero');
+  const t = await page.innerText('#view');
+  assert.match(t, /D-9/); assert.match(t, /오늘의 세 가지/); assert.match(t, /단백질 0 \/ 160g/);
+  await scan(page, '오늘(처음)');
+  await shot(page, '02-today-first');
+  const st = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')));
+  assert.equal(st.profile.ptLeft, 8); assert.equal(st.inbody.length, 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/* 2) 전 화면 훑기 — 날짜 × 데이터 */
+const DATES = ['2026-12-09T08:00:00', '2026-12-18T08:00:00', '2026-12-27T21:00:00', '2027-01-12T08:00:00', '2027-02-03T13:00:00', '2027-02-28T22:00:00', '2027-03-01T08:00:00', '2027-03-05T08:00:00', '2027-01-04T02:30:00'];
+for (const now of DATES) {
+  await step(`전 화면 훑기 ${now}`, async () => {
+    const { ctx, page, errors } = await open(browser, { now, state: richState() });
+    for (const v of ['today', 'train', 'food', 'week', 'me']) {
+      await tab(page, v); await page.waitForTimeout(30);
+      await scan(page, `${now} ${v}`);
+    }
+    // 시트 전부
+    const sheets = [
+      ['today', '[data-act="checkin"]'], ['food', '[data-act="f-add"]'], ['week', '[data-act="w-targets"]'],
+      ['week', '[data-act="w-day"]:not([disabled])'], ['week', '[data-act="w-shift"]'], ['week', '[data-act="w-mind"]'],
+      ['week', '[data-act="open-review"]'], ['me', '[data-act="m-inbody"]'], ['today', '[data-act="hard"]'],
+      ['today', '[data-act="open-review"]'], ['today', '[data-act="rc-reason"]']
+    ];
+    for (const [v, sel] of sheets) {
+      await tab(page, v);
+      const el = await page.$(sel);
+      if (!el) continue;
+      await el.click();
+      await page.waitForTimeout(30);
+      if (await page.$('#sheet-root.on')) { await scan(page, `${now} 시트 ${sel}`); await closeSheet(page); }
+    }
+    // 지난 주 돌아보기
+    await tab(page, 'week');
+    for (let i = 0; i < 3; i++) { const b = await page.$('[data-act="w-nav"][data-v="-7"]:not([disabled])'); if (!b) break; await b.click(); await scan(page, `${now} 지난주 ${i}`); }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+/* 3) 놓친 날 → 다시 맞추기 */
+await step('놓친 날 → 이유 → 추천 선택 → 카드 사라짐', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2026-12-23T08:30:00', state: missedState() });
+  await page.waitForSelector('#recover');
+  const t = await page.innerText('#recover');
+  assert.match(t, /이틀 연속|세션이 비어/);
+  await shot(page, '03-recover');
+  await page.click('[data-act="rc-reason"][data-v="time"]');
+  await page.waitForSelector('.opt.rec');
+  const rec = await page.innerText('.opt.rec');
+  assert.match(rec, /최소 버전/);                          // 이틀 연속 → 오늘 아주 작게
+  await shot(page, '04-recover-options');
+  await page.click('.opt.rec');
+  await page.waitForTimeout(50);
+  assert.equal(await page.$('#recover'), null);
+  const st = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')));
+  assert.equal(st.weeks['2026-12-21'].plan['2026-12-23'], 'full');
+  assert.equal(st.resets.length, 2);
+  assert.match(await page.innerText('#view'), /최소 버전 20분/);
+  // 다시 열어도 묻지 않는다
+  await page.reload(); await page.waitForSelector('.hero');
+  assert.equal(await page.$('#recover'), null);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step("'사실 했어요' → 어제 날짜로 운동 기록", async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2026-12-22T09:00:00', state: missedState() });
+  await page.click('[data-act="rc-did"]');
+  await page.waitForSelector('.ex');
+  assert.match(await page.innerText('#view'), /어제/);
+  const card = page.locator('.ex').first();
+  await card.locator('[data-f=w]').fill('60'); await card.locator('[data-f=r]').fill('8');
+  await card.locator('[data-act="t-add"]').click();
+  await page.waitForSelector('.done-line');
+  await tab(page, 'today');
+  assert.equal(await page.$('#recover'), null, '기록하면 놓친 날이 아니다');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/* 4) 운동 기록 */
+await step('세트 기록 → 다음 세트 미리 채움 → 지우기', async () => {
+  const st = richState(); st.workouts = st.workouts.filter((w) => w.date !== '2027-01-12');
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T18:00:00', state: st });
+  await tab(page, 'train');
+  assert.equal(await page.$('.done-line'), null);
+  const card = page.locator('.ex').first();
+  await card.locator('[data-f=w]').fill('70'); await card.locator('[data-f=r]').fill('9');
+  await card.locator('select[data-f=rpe]').selectOption('8');
+  await card.locator('[data-act="t-add"]').click();
+  await page.waitForSelector('.done-line');
+  const c2 = page.locator('.ex').first();
+  assert.equal(await c2.locator('[data-f=w]').inputValue(), '70');
+  assert.match(await c2.innerText(), /70kg × 9/);
+  await card.locator('[data-f=r]').fill('0');
+  await page.locator('.ex').first().locator('[data-act="t-add"]').click();     // 0회 → 거절
+  assert.equal((await page.locator('.ex').first().locator('.sets li').count()), 1);
+  await shot(page, '05-train');
+  await page.locator('.ex').first().locator('[data-act="t-del"]').click();
+  assert.equal(await page.$('.done-line'), null);
+  await page.fill('[data-act-change="t-cardio"]', '25'); await page.locator('[data-act-change="t-cardio"]').dispatchEvent('change');
+  await page.waitForSelector('.done-line');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/* 5) 식사 기록 */
+await step('식사 기록 → 단백질 합계 → 오늘의 세 가지 반영', async () => {
+  const st = richState(); delete st.days['2027-01-13'];
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-13T12:30:00', state: st });
+  await tab(page, 'food');
+  await page.click('[data-act="f-add"]');
+  await page.click('[data-food="chicken"]'); await page.click('[data-food="chicken"]'); await page.click('[data-food="egg"]');
+  assert.equal(await page.innerText('#f-sum'), '52g');
+  await shot(page, '06-food-add');
+  await page.click('#f-save');
+  await page.waitForTimeout(50);
+  assert.match(await page.innerText('#view'), /52 \/ 155g/);
+  await tab(page, 'today');
+  assert.match(await page.innerText('.todo'), /단백질 52 \/ 155g/);
+  await tab(page, 'food'); await shot(page, '07-food');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/* 6) 이번 주 — 근무 추가 → 재배치, 목표 과욕 경고, 회고 */
+await step('근무 추가 → 운동 재배치 · 목표 과욕 경고 · 회고 저장', async () => {
+  const st = richState();
+  st.workouts = st.workouts.filter((w) => w.date < '2027-01-11');       // 미래 기록은 없어야 실제와 같다
+  st.shifts = st.shifts.filter((x) => x.date < '2027-01-11');
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-11T09:00:00', state: st });
+  await tab(page, 'week');
+  await shot(page, '08-week');
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')).weeks['2027-01-11'].plan);
+  await page.click('[data-act="w-shift"][data-v="2027-01-12"]');
+  await page.fill('#sh-s', '10:00'); await page.fill('#sh-e', '19:00');
+  await page.click('#sh-save');
+  await page.waitForTimeout(50);
+  const after = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')).weeks['2027-01-11'].plan);
+  assert.equal(after['2027-01-12'], 'rest', `9시간 근무 날은 휴식이어야 — 전 ${JSON.stringify(before)} 후 ${JSON.stringify(after)}`);
+  await page.click('[data-act="w-targets"]');
+  const plus = page.locator('[data-stepper="b-workout"] [data-step="1"]');
+  for (let i = 0; i < 3; i++) await plus.click();
+  assert.match(await page.innerText('#ow-workout'), /지난주 실적/);
+  await closeSheet(page);
+  // 지난주 회고
+  await tab(page, 'today');
+  const rv = await page.$('[data-act="open-review"]');
+  assert.ok(rv, '월요일엔 지난주 회고를 묻는다');
+  await rv.click();
+  await page.waitForSelector('#rv-save');
+  await shot(page, '09-review');
+  await page.click('#rv-save');
+  const st2 = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')));
+  assert.ok(st2.weeks['2027-01-04'].review);
+  assert.equal(await page.$('[data-act="open-review"]'), null);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/* 7) 체크인 */
+await step('저녁 체크인 → 저장 → 다음 날 브리핑에 반영', async () => {
+  const st = richState(); delete st.days['2027-01-13'];
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-13T22:00:00', state: st });
+  await page.click('[data-act="checkin"]');
+  await page.click('[data-seg="mood"] [data-v="2"]');
+  await page.fill('#ci-note', '피곤했다');
+  await shot(page, '10-checkin');
+  await page.click('#ci-save');
+  const s2 = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')).days['2027-01-13'].checkin);
+  assert.equal(s2.mood, 2); assert.equal(s2.note, '피곤했다');
+  assert.match(await page.innerText('.todo'), /저녁 체크인\s*완료/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/* 8) 깨진 저장소 · 오래된 모양 */
+for (const raw of ['{not json', '"text"', '[]', JSON.stringify({ profile: { setupDone: true }, workouts: 'x', days: { a: 1 }, weeks: { '2027-01-11': { plan: null } } })]) {
+  await step(`깨진 저장소에서도 뜬다: ${raw.slice(0, 24)}`, async () => {
+    const { ctx, page, errors } = await open(browser, { now: '2027-01-14T09:00:00', raw });
+    for (const v of ['today', 'train', 'food', 'week', 'me']) {
+      if (await page.$('.onboard')) break;
+      await tab(page, v); await scan(page, `깨진 ${v}`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+/* 9) 낮은 기분이 사흘 이어지면 */
+await step('기분 낮은 날이 사흘 → 부드러운 안내와 상담 번호', async () => {
+  const st = richState();
+  ['2027-01-11', '2027-01-12', '2027-01-13'].forEach((d) => { st.days[d] = { meals: [], checkin: { mood: 1, energy: 2, stress: 4 } }; });
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-14T09:00:00', state: st });
+  const t = await page.innerText('#view');
+  assert.match(t, /109/); assert.match(t, /목표를 조금 내려놓아도/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+/* 10) 나 — 프로필 저장 검증 */
+await step('프로필 잘못된 값은 거절, 정상 값은 저장', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-14T09:00:00', state: richState() });
+  await tab(page, 'me');
+  await shot(page, '11-me');
+  await page.fill('#p-h', '999');
+  await page.click('[data-act="m-profile"]');
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')).profile.heightCm), 180);
+  await page.fill('#p-h', '186'); await page.selectOption('#p-ws', '4');
+  await page.click('[data-act="m-profile"]');
+  const p = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')).profile);
+  assert.equal(p.heightCm, 186); assert.equal(p.weeklySessions, 4); assert.equal(p.split.length, 4);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await browser.close();
+console.log(failures ? `\n✗ ${failures}개 실패` : `\n✓ 전부 통과 (${results.length})`);
+process.exit(failures ? 1 : 0);
