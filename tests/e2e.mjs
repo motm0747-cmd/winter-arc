@@ -327,6 +327,93 @@ await step('프로필 잘못된 값은 거절, 정상 값은 저장', async () =
   await ctx.close();
 });
 
+await step('루틴 편집 → 저장 → 운동 화면 반영 · FRIDAY 루틴 점검', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T18:00:00', state: richState() });
+  await tab(page, 'train');
+  await page.click('[data-act="t-split"][data-v="legs"]').catch(() => {});
+  await page.click('[data-act="t-routine"]');
+  await page.waitForSelector('.rt-row');
+  // 하체로 바꿔서 편집
+  await page.click('[data-rt-split="legs"]');
+  await page.waitForSelector('.sheet-title:has-text("하체")');
+  const n0 = await page.locator('.rt-row').count();
+  await page.click('#rt-add');
+  await page.locator('.rt-row').last().locator('[data-k="ex"]').fill('루마니안 데드리프트');
+  await page.locator('.rt-row').last().locator('[data-k="sets"]').fill('3');
+  // 스쿼트(마지막에서 두 번째)를 맨 위로
+  for (let i = 0; i < n0 - 1; i++) {
+    const rows = page.locator('.rt-row');
+    const idx = await rows.evaluateAll((els) => els.findIndex((e) => e.querySelector('[data-k=ex]').value === '스쿼트'));
+    await rows.nth(idx).locator('[data-mv="-1"]').click();
+  }
+  assert.equal(await page.locator('.rt-row').first().locator('[data-k="ex"]').inputValue(), '스쿼트');
+  await shot(page, '12-routine-edit');
+  await page.click('#rt-save');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')).settings.routines.legs.map((x) => x.ex));
+  assert.deepEqual(saved, ['스쿼트', '레그컬', '레그익스텐션', '루마니안 데드리프트']);
+  // 같은 이름 두 번 → 거절
+  await page.click('[data-act="t-routine"]');
+  await page.click('[data-rt-split="chest"]');
+  await page.locator('.rt-row').nth(1).locator('[data-k="ex"]').fill('머신 체스트프레스');
+  await page.click('#rt-save');
+  assert.ok(await page.$('#sheet-root.on'), '중복 이름은 저장되면 안 됨');
+  await closeSheet(page);
+  // 루틴 점검
+  await page.click('[data-act="t-check"]');
+  await page.waitForSelector('.rc-vol');
+  const txt = await page.locator('.sheet-body').innerText();
+  assert.match(txt, /햄스트링/); assert.doesNotMatch(txt, /스쿼트가 고립 운동 뒤/);
+  await shot(page, '13-routine-check');
+  await page.click('#rc-ask');                                  // 로그인 안 됨 → 안내만
+  await scan(page, '루틴 점검');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step('캘린더 여러 개 연결 → 근무 자동 반영 → 역할 변경 → 해제', async () => {
+  const st = richState(); st.shifts = [];
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T09:00:00', state: st });
+  // 서버 함수 대신 가짜 응답
+  await page.evaluate(() => {
+    const ics = (title, d, s, e) => ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', `UID:${title}${d}`, `SUMMARY:${title}`, `DTSTART;TZID=Asia/Seoul:${d}T${s}00`, `DTEND;TZID=Asia/Seoul:${d}T${e}00`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    const feeds = { a: ics('영화관', '20270113', '1800', '2300'), b: ics('치과', '20270112', '1000', '1100') };
+    window.Sync.aiReady = () => true;
+    window.Sync.client = { functions: { invoke: async (n, { body }) => (body.url.endsWith('/bad') ? { data: { error: '캘린더 링크를 찾을 수 없어요' } } : { data: { ics: feeds[body.url.slice(-1)] } }) } };
+  });
+  await tab(page, 'me');
+  const add = async (name, url) => {
+    if (!(await page.isVisible('#m-cal-name'))) await page.click('details summary');
+    await page.fill('#m-cal-name', name); await page.fill('#m-cal-url', url);
+    await page.click('[data-act="m-cal-add"]');
+    await page.waitForFunction((u) => JSON.parse(localStorage.getItem('arc_v1')).settings.calendars.some((c) => c.url === u), url);
+  };
+  await add('아르바이트', 'webcal://p01-caldav.icloud.com/published/a');
+  await add('개인', 'webcal://p01-caldav.icloud.com/published/b');
+  await add('고장', 'webcal://p01-caldav.icloud.com/published/bad');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).shifts.length === 1);
+  const cals = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')).settings.calendars.map((c) => c.role));
+  assert.deepEqual(cals, ['work', 'auto', 'auto']);
+  await page.waitForSelector('.cal-list .warn-t');
+  await shot(page, '14-calendars');
+  await scan(page, '캘린더 목록');
+  // 오늘 브리핑에 개인 일정이 보인다
+  await tab(page, 'today');
+  assert.match(await page.locator('#view').textContent(), /치과 \[개인\]/);
+  // 이번 주에 근무가 자동으로
+  await tab(page, 'week');
+  assert.match(await page.locator('#view').innerText(), /근무 18:00–23:00/);
+  // 역할을 '브리핑에만'으로 → 근무 빠짐
+  await tab(page, 'me');
+  await page.locator('[data-act-change="m-cal-role"]').first().selectOption('info');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).shifts.length === 0);
+  // 해제
+  await page.locator('[data-act="m-cal-rm"]').first().click();
+  await page.click('#cf-ok');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).settings.calendars.length === 2);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 await browser.close();
 console.log(failures ? `\n✗ ${failures}개 실패` : `\n✓ 전부 통과 (${results.length})`);
 process.exit(failures ? 1 : 0);

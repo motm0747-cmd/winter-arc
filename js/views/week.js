@@ -7,7 +7,7 @@ import {
   overreach, setTargets, activeDays, EXPERIMENTS
 } from '../plan.js';
 import { reviewText, MINDSET } from '../coach.js';
-import { shiftKindOf, eventsBetween } from '../ics.js';
+import { hideShift } from '../calendars.js';
 import { openSheet, closeSheet, toast, progressBar, stepper, bindSteppers, stepVal, seg, bindSeg, segVal, val, confirmSheet } from '../ui.js';
 
 const ICON = { done: '✓', minimal: '◐', missed: '·', today: '◎', upcoming: '○', rest: '', off: '' };
@@ -51,11 +51,11 @@ export function render(ctx) {
           <span class="d-plan">${off ? '<span class="mute">Arc 밖</span>' : `${esc(isTrain(d.plan) ? SPLITS[d.plan].name : '휴식')}${w.manual[d.date] ? ' <span class="pin" title="직접 고정">고정</span>' : ''}`}</span>
           <span class="d-st" title="${STATUS_KO[d.status]}">${ICON[d.status]}</span>
         </button>
-        ${sh.length ? `<div class="d-shifts">${sh.map((s) => `<span class="shift ${s.kind}">${s.kind === 'tutor' ? '과외' : '근무'} ${esc(s.start)}–${esc(s.end)}<button class="x" data-act="w-shift-rm" data-v="${s.id}" aria-label="일정 지우기">✕</button></span>`).join('')}</div>` : ''}
+        ${sh.length ? `<div class="d-shifts">${sh.map((s) => `<span class="shift ${s.kind}" title="${esc(s.label || '')}">${s.src === 'ics' ? '<i class="cal-dot" aria-label="캘린더에서"></i>' : ''}${s.kind === 'tutor' ? '과외' : '근무'} ${esc(s.start)}–${esc(s.end)}<button class="x" data-act="w-shift-rm" data-v="${s.id}" aria-label="일정 지우기">✕</button></span>`).join('')}</div>` : ''}
         ${!off && d.date >= today ? `<button class="add-shift" data-act="w-shift" data-v="${d.date}">+ 근무·과외</button>` : ''}
       </li>`;
     }).join('')}</ul>
-    ${ctx.events.list && !isPast ? '<button class="btn ghost sm mt-s" data-act="w-import">캘린더에서 근무·과외 불러오기</button>' : ''}
+    ${ctx.events.status !== 'off' && !isPast ? `<div class="row between mt-s"><span class="tiny sub"><i class="cal-dot"></i>캘린더 근무는 자동으로 들어와요 · ${esc(ctx.events.message || '')}</span><button class="link" data-act="w-import">다시 불러오기</button></div>` : ''}
     <div class="tiny mute mt-s">근무를 넣으면 FRIDAY가 운동을 근무가 가벼운 날로 옮겨요. 직접 고른 날은 그대로 둡니다.</div>
   </section>`;
 
@@ -161,22 +161,6 @@ function openShift(ctx, date) {
   });
 }
 
-function importCalendar(ctx) {
-  const ws = ctx.weekView || weekStart(ctx.today);
-  const list = eventsBetween(ctx.events.raw || [], ws, addDays(ws, 6));
-  let n = 0;
-  list.forEach((e) => {
-    if (e.allDay || e.date < ctx.today) return;
-    const kind = shiftKindOf(e.title, ctx.state.settings);
-    if (!kind) return;
-    if (ctx.state.shifts.some((s) => s.date === e.date && s.start === e.start)) return;
-    ctx.state.shifts.push({ id: uid(), date: e.date, kind, start: e.start, end: e.end, label: e.title.slice(0, 20), src: 'ics' });
-    n++;
-  });
-  if (n) { planWeek(ctx.state, ws, ctx.today > ws ? ctx.today : ws); ctx.save(); ctx.render(); }
-  toast(n ? `캘린더에서 ${n}건을 불러와 운동 일정을 맞췄어요` : `불러올 일정이 없어요. 제목에 '${ctx.state.settings.shiftWords.join("', '")}' 같은 단어가 있어야 해요 (「나」에서 바꿀 수 있어요).`, 4200);
-}
-
 /* ── 주간 회고 ── */
 export function openReview(ctx, ws) {
   const rv = reviewWeek(ctx.state, ws);
@@ -234,6 +218,7 @@ export const actions = {
     const sh = ctx.state.shifts.find((s) => s.id === el.dataset.v);
     if (!sh) return;
     ctx.state.shifts = ctx.state.shifts.filter((s) => s.id !== sh.id);
+    hideShift(ctx.state, sh);                      // 캘린더에서 온 근무는 다시 넣지 않는다
     const ws = weekStart(sh.date);
     planWeek(ctx.state, ws, ctx.today > ws ? ctx.today : ws);
     ctx.save(); ctx.render();
@@ -246,7 +231,7 @@ export const actions = {
     if (hasManual) confirmSheet('남은 날을 다시 배치할까요?', '직접 고정한 날도 풀고 FRIDAY가 근무 일정을 보고 다시 정해요.', '다시 배치', run);
     else run();
   },
-  'w-import': (ctx) => importCalendar(ctx),
+  'w-import': (ctx) => ctx.refreshCalendar(true),
   'w-mind': () => openMind(),
   'open-review': (ctx, el) => openReview(ctx, el.dataset.v)
 };

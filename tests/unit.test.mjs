@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultState, normalize, addDays, weekStart, spanHours, today as todayOf } from '../js/core.js';
 import { arcInfo, ARC, PHASES, phaseOf } from '../js/arc.js';
-import { targets, fatGoal, suggest, TEMPLATES, weightTrend, rateAdvice, workoutDone, e1rm, strengthDrop } from '../js/health.js';
+import { targets, fatGoal, suggest, weightTrend, routineOf, templateFor, routineCheck, routinePrompt, musclesOf, cleanItem, rateAdvice, workoutDone, e1rm, strengthDrop } from '../js/health.js';
 import {
   ensureWeek, planWeek, weekProgress, missedDays, recoveryOptions, applyRecovery, chain,
   reviewWeek, saveReview, overreach, defaultTargets, makeMinimal, pendingReview, activeDays
@@ -12,6 +12,7 @@ import {
 import { morningReport, aiPrompt, greeting, trainWindow } from '../js/coach.js';
 import { QUOTES, quoteFor } from '../js/quotes.js';
 import { parseICS, eventsBetween, eventsOn, shiftKindOf } from '../js/ics.js';
+import { calendarsOf, expandAll, syncShifts, hideShift, guessRole, kindOfEvent } from '../js/calendars.js';
 
 const W1 = '2026-12-21';          // 1주차 월요일
 
@@ -64,7 +65,7 @@ test('체지방 12% 목표 체중 — 제지방 유지 가정', () => {
 
 test('더블 프로그레션', () => {
   const s = person();
-  const bench = TEMPLATES.chest[0];       // 6~10회
+  const bench = { ex: '벤치프레스', sets: 4, lo: 6, hi: 10 };
   s.workouts.push({ id: 'a', date: '2026-12-21', split: 'chest', sets: [1, 2, 3, 4].map(() => ({ ex: '벤치프레스', w: 60, r: 10, rpe: '8' })) });
   assert.equal(suggest(s, bench, '2026-12-24').w, 62.5);
   s.workouts[0].sets[3].r = 5;
@@ -72,7 +73,7 @@ test('더블 프로그레션', () => {
   assert.equal(k.w, 60); assert.match(k.note, /유지/);
   s.workouts[0].sets[3].r = 8;
   assert.equal(suggest(s, bench, '2026-12-24').r, 10);   // 같은 무게, 반복 +1 (최고 10 → 상한 10)
-  const squat = TEMPLATES.legs[0];
+  const squat = { ex: '스쿼트', sets: 4, lo: 5, hi: 8, lower: true };
   s.workouts.push({ id: 'b', date: '2026-12-22', split: 'legs', sets: [1, 2].map(() => ({ ex: '스쿼트', w: 80, r: 8 })) });
   assert.equal(suggest(s, squat, '2026-12-25').w, 85);    // 하체 +5kg
   assert.equal(suggest(s, squat, '2026-12-25', true).w, 72.5);  // 디로드 -10%
@@ -273,6 +274,8 @@ test('모닝 리포트: 빈 상태·가득 찬 상태 모두 깨진 글자 없�
   assert.match(b.status, /Arc 26일차 · 4주차 · 2단계 · 가속/);
   assert.match(aiPrompt(b), /보스/);
   assert.doesNotMatch(aiPrompt(b), /note/);
+  assert.doesNotMatch(aiPrompt(b), /치과/);                // 일정 제목은 AI 에 보내지 않는다
+  assert.match(aiPrompt(b), /10:00–11:00 · 일정/);
   assert.equal(greeting(8), '좋은 아침입니다, 보스.');
 });
 
@@ -355,4 +358,103 @@ test('하루 경계는 새벽 4시', () => {
   globalThis.__ARC_NOW = '2026-12-22T04:00:00';
   assert.equal(todayOf(), '2026-12-22');
   delete globalThis.__ARC_NOW;
+});
+
+/* ── 루틴 편집 · 점검 ── */
+test('루틴: 기본값, 사용자 루틴 저장, 깨진 값 정리, 슈퍼세트', () => {
+  const s = person();
+  assert.equal(routineOf(s, 'chest')[0].ex, '머신 체스트프레스');
+  s.settings.routines = { chest: [{ ex: '  인클라인 프레스 ', sets: 99, lo: 15, hi: 8, ss: true }, { ex: '' }, { ex: '플라이', sets: 3, lo: 10, hi: 15 }] };
+  const r = routineOf(s, 'chest');
+  assert.equal(r.length, 2);
+  assert.deepEqual(r[0], { ex: '인클라인 프레스', sets: 10, lo: 8, hi: 15, ss: true });
+  assert.equal(routineOf(s, 'back')[0].ex, '암풀다운');            // 손대지 않은 분할은 기본값
+  const t = templateFor(s, 'chest', true);
+  assert.equal(t[0].sets, 6);                                     // 디로드 60%
+  s.settings.routines.chest = [{ ex: '플라이', ss: true }];
+  assert.equal(templateFor(s, 'chest').at(-1).ss, undefined);       // 마지막 종목의 슈퍼세트 표시는 무시
+  assert.equal(cleanItem({ ex: '' }), null);
+  // 맨몸 종목은 횟수로 진행
+  const pu = { ex: '풀업', sets: 3, lo: 5, hi: 10, bw: true };
+  s.workouts.push({ id: 'p', date: '2026-12-21', split: 'back', sets: [7, 6, 6].map((r) => ({ ex: '풀업', w: 0, r })) });
+  const g = suggest(s, pu, '2026-12-24');
+  assert.equal(g.w, 0); assert.equal(g.r, 8); assert.match(g.note, /맨몸/);
+});
+
+test('루틴 점검: 근육 분류·주간 세트·짚어볼 점', () => {
+  assert.deepEqual(musclesOf('레그컬'), ['햄스트링']);
+  assert.deepEqual(musclesOf('레그익스텐션'), ['대퇴사두']);
+  assert.deepEqual(musclesOf('덤벨컬'), ['이두']);
+  assert.deepEqual(musclesOf('케이블 로프 푸쉬다운'), ['삼두']);
+  assert.deepEqual(musclesOf('암풀다운'), ['등']);
+  assert.deepEqual(musclesOf('사이드 레터럴 레이즈'), ['측면 어깨']);
+  const s = person();
+  const c = routineCheck(s);
+  assert.equal(c.freq.chest, 2); assert.equal(c.freq.legs, 1);
+  assert.equal(c.vol['가슴'], 18);             // (4+3+2)×2
+  assert.equal(c.vol['햄스트링'], 3);
+  const keys = c.items.map((i) => i.key);
+  ['order-legs', 'low-햄스트링', 'rear', 'calf', 'ohp-back'].forEach((k) => assert.ok(keys.includes(k), k));
+  assert.ok(c.sessions.back > c.sessions.legs);
+  // 루마니안 데드리프트를 넣으면 햄스트링 경고가 사라진다
+  s.settings.routines = { legs: [{ ex: '스쿼트', sets: 4, lo: 6, hi: 10, lower: true }, { ex: '루마니안 데드리프트', sets: 4, lo: 8, hi: 10 }, { ex: '레그컬', sets: 4, lo: 10, hi: 15 }, { ex: '카프레이즈', sets: 3, lo: 12, hi: 20 }] };
+  const k2 = routineCheck(s).items.map((i) => i.key);
+  assert.ok(!k2.includes('order-legs') && !k2.includes('calf') && !k2.includes('low-햄스트링'));
+  const p = routinePrompt(s, routineCheck(s), phaseOf('2027-01-12'));
+  assert.match(p, /루마니안 데드리프트 4×8-10/); assert.match(p, /감량기/);
+  assert.doesNotMatch(p, /undefined|NaN/);
+});
+
+/* ── 여러 캘린더 ── */
+const icsOf = (...evs) => ['BEGIN:VCALENDAR', ...evs.flatMap(([uid, title, d, s, e]) => ['BEGIN:VEVENT', `UID:${uid}`, `SUMMARY:${title}`,
+  `DTSTART;TZID=Asia/Seoul:${d}T${s}00`, `DTEND;TZID=Asia/Seoul:${d}T${e}00`, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+
+test('캘린더 여러 개: 역할별로 근무 자동 반영·변경·삭제·숨김', () => {
+  const s = person();
+  assert.equal(guessRole('아르바이트'), 'work'); assert.equal(guessRole('과외'), 'tutor'); assert.equal(guessRole('개인'), 'auto');
+  s.settings.calendars = [
+    { id: 'job', name: '아르바이트', url: 'webcal://p01-caldav.icloud.com/a', role: 'work' },
+    { id: 'me', name: '개인', url: 'webcal://p01-caldav.icloud.com/b', role: 'auto' },
+    { id: 'bad', name: '깨짐', url: 'not a url', role: 'work' }
+  ];
+  assert.equal(calendarsOf(s.settings).length, 2);
+  const [job, me] = calendarsOf(s.settings);
+  let loaded = [
+    { cal: job, raw: parseICS(icsOf(['j1', '영화관', '20261222', '1800', '2300'], ['j2', '영화관', '20261226', '1000', '1500'], ['j0', '영화관', '20261218', '1800', '2300'])) },
+    { cal: me, raw: parseICS(icsOf(['m1', '치과', '20261223', '1000', '1100'], ['m2', '과외 수학', '20261224', '1900', '2100'])) }
+  ];
+  const today = '2026-12-21';
+  let ev = expandAll(loaded, today, addDays(today, 27));
+  assert.equal(kindOfEvent(ev.find((e) => e.title === '치과'), s.settings), null);
+  let weeks = syncShifts(s, ev, ['job', 'me'], today);
+  assert.deepEqual(weeks, ['2026-12-21']);
+  assert.deepEqual(s.shifts.map((x) => `${x.date} ${x.kind} ${x.start}`).sort(), ['2026-12-22 work 18:00', '2026-12-24 tutor 19:00', '2026-12-26 work 10:00']);
+  // 다시 돌려도 그대로
+  assert.deepEqual(syncShifts(s, ev, ['job', 'me'], today), []);
+  assert.equal(s.shifts.length, 3);
+  // 근무 시간이 바뀌고 하나는 취소됨
+  loaded[0].raw = parseICS(icsOf(['j1', '영화관', '20261222', '1700', '2200']));
+  ev = expandAll(loaded, today, addDays(today, 27));
+  syncShifts(s, ev, ['job', 'me'], today);
+  assert.deepEqual(s.shifts.filter((x) => x.cal === 'job').map((x) => `${x.date} ${x.start}`), ['2026-12-22 17:00']);
+  // 불러오기에 실패한 캘린더의 근무는 건드리지 않는다
+  syncShifts(s, ev.filter((e) => e.cal !== 'me'), ['job'], today);
+  assert.ok(s.shifts.some((x) => x.kind === 'tutor'));
+  // 직접 지운 캘린더 근무는 다시 넣지 않는다
+  const t = s.shifts.find((x) => x.kind === 'tutor');
+  s.shifts = s.shifts.filter((x) => x !== t); hideShift(s, t);
+  syncShifts(s, ev, ['job', 'me'], today);
+  assert.ok(!s.shifts.some((x) => x.kind === 'tutor'));
+  // 직접 넣은 근무는 그대로
+  s.shifts.push({ id: 'hand', date: '2026-12-25', kind: 'work', start: '09:00', end: '13:00' });
+  syncShifts(s, ev, ['job', 'me'], today);
+  assert.ok(s.shifts.some((x) => x.id === 'hand'));
+});
+
+test('예전 단일 캘린더 링크는 목록으로 옮긴다', () => {
+  const n = normalize({ settings: { icsUrl: 'webcal://p01-caldav.icloud.com/x' } });
+  assert.equal(n.settings.calendars.length, 1);
+  assert.equal(n.settings.icsUrl, '');
+  assert.equal(n.settings.calendars[0].role, 'auto');
+  assert.equal(normalize({ settings: { routines: [1, 2] } }).settings.routines, null);
 });

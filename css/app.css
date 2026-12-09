@@ -375,3 +375,36 @@ body.onboarding .tabbar { display: none; }
   .btn.primary:hover { filter: brightness(1.08); }
   .chip:hover, .opt:hover, .food:hover { border-color: var(--ice-line); }
 }
+
+/* ── 루틴 편집 · 점검 ── */
+.rt-list { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 10px; }
+.rt-row { padding: 10px; border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line); display: grid; gap: 8px; }
+.rt-row .icon-btn { width: 34px; height: 34px; font-size: .95rem; flex: none; color: var(--sub); }
+.rt-nums { display: flex; align-items: center; gap: 8px; }
+.rt-nums label { display: flex; align-items: center; gap: 6px; font-size: var(--t-xs); color: var(--sub); }
+.rt-nums input { width: 58px; padding: 8px; text-align: center; }
+.rt-flags { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.check.sm { font-size: var(--t-xs); color: var(--sub); gap: 6px; }
+.tiny-in { padding: 8px 10px; font-size: 16px; }
+.ss-tag { font-size: var(--t-xs); font-weight: 700; color: var(--ice); margin-bottom: 4px; }
+.card.ex.ss-a { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; margin-bottom: 4px; border-left: 3px solid var(--ice-line); }
+.card.ex.ss-b { border-top-left-radius: 6px; border-top-right-radius: 6px; border-left: 3px solid var(--ice-line); }
+.rc-sess { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+.rc-sess div { padding: 10px; border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line); display: grid; gap: 2px; }
+.rc-sess span { font-size: var(--t-xs); color: var(--sub); }
+.rc-vol { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.rc-vol li { display: flex; justify-content: space-between; padding: 8px 10px; border-radius: var(--r-xs); background: var(--surface); font-size: var(--t-sm); }
+.rc-vol li span { color: var(--sub); }
+.rc-vol li.low b { color: var(--warn); }
+.rc-vol li.high b { color: var(--ice); }
+.rc-items, .rc-ai { margin: 0; padding-left: 18px; display: grid; gap: 8px; font-size: var(--t-sm); color: var(--ink); line-height: 1.5; }
+.rc-items li.warn::marker { color: var(--warn); }
+.rc-items li.tip::marker { color: var(--ice); }
+.fr-ai { padding: 12px; border-radius: var(--r-sm); background: var(--ice-soft); border: 1px solid var(--ice-line); }
+.fr-ai .btn { background: transparent; }
+.cal-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--ice); margin-right: 5px; vertical-align: middle; }
+.cal-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 8px; }
+.cal-list li { padding: 10px 12px; border-radius: var(--r-sm); background: var(--surface); border: 1px solid var(--line); display: grid; gap: 6px; }
+.cal-list select { padding: 8px 10px; }
+details > summary { list-style: none; cursor: pointer; }
+details > summary::-webkit-details-marker { display: none; }

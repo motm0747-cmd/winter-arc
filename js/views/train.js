@@ -4,7 +4,9 @@ import { phaseOf } from '../arc.js';
 import { SPLITS, templateFor, suggest, workoutOn, workoutDone, e1rm, strengthDrop, lastSession } from '../health.js';
 import { ensureWeek, isTrain, planWeek } from '../plan.js';
 import { toast, confirmSheet, fmtN } from '../ui.js';
+import { openRoutine, openRoutineCheck } from './routine.js';
 
+const josaWa = (w) => { const c = String(w).trim().slice(-1).charCodeAt(0); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '과' : '와'; };
 const RPE = ['', '6', '7', '7.5', '8', '8.5', '9', '9.5', '10'];
 
 function getOrCreate(state, date, split) {
@@ -35,7 +37,7 @@ export function render(ctx) {
   const wo = workoutOn(state, date);
   const w = ensureWeek(state, weekStart(date));
   const planned = w.plan[date];
-  const tpl = templateFor(split, deload);
+  const tpl = templateFor(state, split, deload);
   const names = tpl.map((t) => t.ex);
   const extra = [...new Set([...(wo?.extra || []), ...(wo?.sets || []).map((s) => s.ex)])].filter((x) => !names.includes(x));
   const rows = [...tpl, ...extra.map((ex) => ({ ex, sets: 3, lo: 8, hi: 12, custom: true }))];
@@ -47,10 +49,12 @@ export function render(ctx) {
     <div class="sub">${isTrain(planned) ? (planned === split ? '오늘 계획대로' : `계획은 ${esc(SPLITS[planned].name)} — 바꿔도 괜찮아요`) : '계획에 없던 날 — 기록하면 이번 주 운동으로 세요'}</div>
     <div class="chips mt-s">${['chest', 'back', 'legs', 'full'].map((s) => `<button class="chip sm ${s === split ? 'on' : ''}" data-act="t-split" data-v="${s}" ${wo && wo.sets.length && s !== split ? 'disabled' : ''}>${esc(SPLITS[s].short)}</button>`).join('')}</div>
     <label class="check mt-s"><input type="checkbox" data-act="t-pt" ${wo?.pt ? 'checked' : ''}> PT 세션 <span class="tiny mute">(트레이너 루틴이 우선 — 한 종목씩 자유롭게 기록)</span></label>
+    <div class="row gap mt-s"><button class="btn ghost sm grow" data-act="t-routine" data-v="${split}">루틴 편집</button><button class="btn ghost sm grow" data-act="t-check">FRIDAY 루틴 점검</button></div>
     ${deload ? '<div class="note">디로드 주간: 무게 10%↓, 세트 60%. 회복해야 다음 3주를 밀 수 있어요.</div>' : ''}
   </section>`;
 
-  const cards = rows.map((t) => {
+  const cards = rows.map((t, idx) => {
+    const ssWith = t.ss ? rows[idx + 1] : (rows[idx - 1] && rows[idx - 1].ss ? rows[idx - 1] : null);
     const sug = suggest(state, t, date, deload);
     const logged = (wo?.sets || []).map((s, i) => ({ ...s, i })).filter((s) => s.ex === t.ex);
     const drop = phase && phase.diet === 'cut' && !t.custom ? strengthDrop(state, t.ex, date) : null;
@@ -58,8 +62,10 @@ export function render(ctx) {
     const defW = logged.length ? logged[logged.length - 1].w : (sug.w ?? '');
     const defR = logged.length ? logged[logged.length - 1].r : sug.r;
     const key = encodeURIComponent(t.ex);
-    return `<section class="card ex" data-ex="${key}">
-      <div class="row between"><b class="ex-n">${esc(t.ex)}</b><span class="tiny mute">${t.sets}세트 · ${t.lo}~${t.hi}회</span></div>
+    return `<section class="card ex${ssWith ? (t.ss ? ' ss-a' : ' ss-b') : ''}" data-ex="${key}">
+      ${t.ss ? `<div class="ss-tag">슈퍼세트 · ${esc(rows[idx + 1].ex)}${josaWa(rows[idx + 1].ex)} 번갈아</div>` : ''}
+      <div class="row between"><b class="ex-n">${esc(t.ex)}</b><span class="tiny mute">${t.sets}세트 · ${t.lo}~${t.hi}회${t.bw ? ' · 맨몸' : ''}</span></div>
+      ${t.alt ? `<div class="tiny mute">대체: ${esc(t.alt)}</div>` : ''}
       <div class="tiny sub">${sug.w != null ? `제안 <b>${fmtN(sug.w, 1)}kg × ${sug.r}회</b> · ` : ''}${esc(sug.note)}</div>
       ${last ? `<div class="tiny mute">지난번 ${esc(fmtFull(last.date))}: ${last.sets.map((s) => `${fmtN(s.w, 1)}×${s.r}`).join(', ')}</div>` : ''}
       ${drop ? '<div class="note warn">최근 두 번 추정 1RM이 최고치보다 10% 넘게 낮아요. 수면·탄수화물을 확인해요.</div>' : ''}
@@ -104,6 +110,8 @@ function touched(ctx, date) {
 }
 
 export const actions = {
+  't-routine': (ctx, el) => openRoutine(ctx, el.dataset.v === 'rest' ? 'chest' : el.dataset.v),
+  't-check': (ctx) => openRoutineCheck(ctx),
   't-date': (ctx, el) => { ctx.trainDate = el.dataset.v; ctx.render(); },
   't-split': (ctx, el) => {
     const date = ctx.trainDate || ctx.today;

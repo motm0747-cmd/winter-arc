@@ -188,7 +188,7 @@ export function eventsBetween(events, from, to) {
     // 하루 종일 일정은 끝 날짜가 '다음 날'(배타)이다
     const endDate = allDay ? addDays(ymd(s), Math.max(1, Math.round(len / 864e5)) - 1) : ymd(e);
     out.push({
-      title: ev.title || '(제목 없음)', location: ev.location || '',
+      title: ev.title || '(제목 없음)', location: ev.location || '', uid: ev.uid || '',
       date: ymd(s), endDate, allDay,
       start: allDay ? null : `${pad(s.getHours())}:${pad(s.getMinutes())}`,
       end: allDay ? null : `${pad(e.getHours())}:${pad(e.getMinutes())}`,

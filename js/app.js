@@ -3,8 +3,9 @@
  * 화면 전환, 클릭 위임, 캘린더·AI 불러오기, 동기화 연결.
  * ═══════════════════════════════════════════════════════════════════════ */
 import { loadState, saveState, normalize, today as todayOf, hourNow, addDays, weekStart, KEY } from './core.js';
-import { ensureWeek } from './plan.js';
-import { parseICS, eventsBetween, eventsOn } from './ics.js';
+import { ensureWeek, planWeek } from './plan.js';
+import { calendarsOf, expandAll, syncShifts } from './calendars.js';
+import { parseICS, eventsOn } from './ics.js';
 import { morningReport, aiPrompt } from './coach.js';
 import { closeSheet, sheetOpen, toast } from './ui.js';
 import * as Today from './views/today.js';
@@ -27,7 +28,7 @@ const ctx = {
   tab: 'today',
   today: todayOf(),
   hour: hourNow(),
-  events: { raw: null, list: null, today: null, status: 'off', message: '' },
+  events: { loaded: [], list: null, today: null, status: 'off', message: '' },
   ai: { text: '', status: 'idle' },
   trainDate: null, weekView: null, trainSplit: null, onboard: null,
 
@@ -98,54 +99,88 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheetOpen()) closeSheet(); });
 
-/* ── 캘린더: Supabase 함수가 링크를 대신 받아 오고, 해석은 기기에서 ── */
-function applyIcs(text, at) {
-  try {
-    const raw = parseICS(text);
-    ctx.events.raw = raw;
-    ctx.events.list = eventsBetween(raw, addDays(ctx.today, -7), addDays(ctx.today, 21));
-    ctx.events.today = eventsOn(ctx.events.list, ctx.today);
-    ctx.events.status = 'ok';
-    const t = new Date(at);
-    ctx.events.message = `불러옴 · ${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')} · 일정 ${raw.length}개`;
-  } catch (e) {
-    ctx.events.status = 'error'; ctx.events.message = '캘린더를 해석하지 못했어요.';
+/* ── 캘린더: Supabase 함수가 링크를 대신 받아 오고, 해석은 기기에서 ──
+ * 캘린더가 여러 개면 동시에 받아 오고, 캘린더마다 30분 캐시. 하나가 실패해도 나머지는 보여 준다. */
+function readCache() {
+  try { const c = JSON.parse(localStorage.getItem(ICS_CACHE) || 'null'); return c && c.v === 2 && c.items ? c.items : {}; } catch (e) { return {}; }
+}
+function writeCache(items) {
+  try { localStorage.setItem(ICS_CACHE, JSON.stringify({ v: 2, items })); } catch (e) {}
+}
+const hm = (at) => { const t = new Date(at); return `${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`; };
+
+function applyLoaded(loaded) {
+  const ok = loaded.filter((l) => l.raw);
+  ctx.events.loaded = loaded;
+  ctx.events.list = ok.length ? expandAll(ok, addDays(ctx.today, -7), addDays(ctx.today, 28)) : null;
+  ctx.events.today = ctx.events.list ? eventsOn(ctx.events.list, ctx.today) : null;
+  const bad = loaded.filter((l) => l.error);
+  ctx.events.status = !ok.length ? 'error' : bad.length ? 'partial' : 'ok';
+  ctx.events.message = ok.length
+    ? `캘린더 ${ok.length}개 불러옴${bad.length ? ` · ${bad.length}개 실패` : ''}`
+    : (bad[0] && bad[0].error) || '';
+  // 근무·과외 캘린더 → 「이번 주」 근무로 반영하고 운동 배치를 다시 맞춘다
+  if (ok.length && ctx.state.profile.setupDone) {
+    const fresh = ok.filter((l) => l.fresh).map((l) => l.cal.id);
+    const weeks = syncShifts(ctx.state, ctx.events.list, fresh, ctx.today);
+    weeks.forEach((ws) => { ensureWeek(ctx.state, ws); planWeek(ctx.state, ws, ctx.today > ws ? ctx.today : ws); });
+    if (weeks.length) ctx.save();
   }
 }
 
 async function refreshCalendar(force) {
-  const url = ctx.state.settings.icsUrl;
-  if (!url) {
-    ctx.events = { raw: null, list: null, today: null, status: 'off', message: '' };
+  const cals = calendarsOf(ctx.state.settings);
+  if (!cals.length) {
+    ctx.events = { loaded: [], raw: null, list: null, today: null, status: 'off', message: '' };
     try { localStorage.removeItem(ICS_CACHE); } catch (e) {}
     render(); return;
   }
-  let cache = null;
-  try { cache = JSON.parse(localStorage.getItem(ICS_CACHE) || 'null'); } catch (e) {}
-  if (cache && cache.url === url && cache.text) {
-    applyIcs(cache.text, cache.at);
-    if (!force && Date.now() - cache.at < 30 * 60e3) { render(); return; }
-  }
+  const cache = readCache();
+  const fromCache = (cal) => {
+    const c = cache[cal.url];
+    if (!c || !c.text) return null;
+    try { return { cal, raw: parseICS(c.text), at: c.at, fresh: Date.now() - c.at < 30 * 60e3 }; } catch (e) { return null; }
+  };
+  let loaded = cals.map((cal) => fromCache(cal) || { cal, raw: null });
+  applyLoaded(loaded);
+  const stale = cals.filter((cal, i) => force || !loaded[i].fresh);
+  if (!stale.length) { render(); return; }
   const sy = window.Sync;
   if (!sy || !sy.aiReady || !sy.aiReady()) {
-    if (!ctx.events.raw) { ctx.events.status = 'error'; ctx.events.message = '캘린더는 로그인해야 불러올 수 있어요 (링크를 서버가 대신 받아 와요).'; }
-    render(); return;
+    loaded = loaded.map((l) => (l.raw ? l : { ...l, error: '로그인해야 불러올 수 있어요 (링크를 서버가 대신 받아 와요)' }));
+    applyLoaded(loaded); render(); return;
   }
   ctx.events.message = '불러오는 중…'; if (force) render();
-  try {
-    const res = await sy.client.functions.invoke('arc-calendar', { body: { url } });
-    if (res.error) throw new Error((await errText(res)) || '캘린더 함수 호출 실패 — Supabase에 arc-calendar 함수를 배포했는지 확인해 주세요.');
-    if (!res.data || !res.data.ics) throw new Error((res.data && res.data.error) || '캘린더 응답이 비어 있어요');
-    const at = Date.now();
-    try { localStorage.setItem(ICS_CACHE, JSON.stringify({ url, text: res.data.ics, at })); } catch (e) {}
-    applyIcs(res.data.ics, at);
-    if (force) toast('캘린더를 불러왔어요');
-  } catch (e) {
-    ctx.events.status = 'error';
-    ctx.events.message = (ctx.events.raw ? '최신 일정을 못 받아와 저장된 일정을 보여줘요. ' : '') + (e.message || String(e));
-  }
+  const results = await Promise.all(stale.map(async (cal) => {
+    try {
+      const res = await sy.client.functions.invoke('arc-calendar', { body: { url: cal.url } });
+      if (res.error) throw new Error((await errText(res)) || '캘린더 함수 호출 실패 — Supabase에 arc-calendar 함수를 배포했는지 확인해 주세요.');
+      if (!res.data || !res.data.ics) throw new Error((res.data && res.data.error) || '캘린더 응답이 비어 있어요');
+      const raw = parseICS(res.data.ics);
+      const at = Date.now();
+      cache[cal.url] = { text: res.data.ics, at };
+      return { cal, raw, at, fresh: true };
+    } catch (e) {
+      const prev = loaded.find((l) => l.cal.id === cal.id);
+      return { cal, raw: prev && prev.raw, at: prev && prev.at, fresh: false, error: (prev && prev.raw ? '최신 일정을 못 받아와 저장된 일정을 보여줘요. ' : '') + (e.message || String(e)) };
+    }
+  }));
+  // 지금 연결된 캘린더의 캐시만 남긴다
+  const keepUrls = new Set(cals.map((c) => c.url));
+  Object.keys(cache).forEach((u) => { if (!keepUrls.has(u)) delete cache[u]; });
+  writeCache(cache);
+  loaded = loaded.map((l) => results.find((r) => r.cal.id === l.cal.id) || l);
+  applyLoaded(loaded);
+  if (force) toast(results.some((r) => r.error) ? '일부 캘린더를 불러오지 못했어요 — 「나」에서 확인해 주세요' : '캘린더를 불러왔어요');
   render();
 }
+ctx.calendarStatus = (id) => {
+  const l = (ctx.events.loaded || []).find((x) => x.cal.id === id);
+  if (!l) return { text: '', bad: false };
+  if (l.error) return { text: l.error, bad: true };
+  if (l.raw) return { text: `불러옴 · ${hm(l.at)} · 일정 ${l.raw.length}개`, bad: false };
+  return { text: '', bad: false };
+};
 async function errText(res) {
   try { const c = res.error && res.error.context; if (c && c.json) { const b = await c.json(); return b.error || b.message; } } catch (e) {}
   return '';

@@ -1,10 +1,14 @@
 /* 나 — 프로필, 인바디, 계정·동기화, 캘린더, 단백질 블록, 데이터 */
-import { esc, uid, num, today as todayOf, fmtFull, isYmd, normalize, KEY } from '../core.js';
+import { esc, uid, num, today as todayOf, fmtFull, isYmd, normalize, KEY, weekStart } from '../core.js';
+import { ROLES, MAX_CALENDARS, calendarsOf, cleanCalendar, guessRole } from '../calendars.js';
+import { ensureWeek, planWeek } from '../plan.js';
 import { ARC } from '../arc.js';
 import { SPLITS, fatGoal, latestBody, targets, DEFAULT_FOODS, foodsOf } from '../health.js';
 import { phaseOf } from '../arc.js';
 import { openSheet, closeSheet, toast, confirmSheet, val, fmtN } from '../ui.js';
 
+/* 링크는 앞부분만 보여 준다 (화면 캡처로 새지 않게) */
+const maskUrl = (u) => { try { const x = new URL(String(u).replace(/^webcal/i, 'https')); return `${x.host}/…${x.pathname.slice(-4)}`; } catch (e) { return '링크'; } };
 const SPLIT_ORDER = ['chest', 'back', 'legs'];
 const S = () => globalThis.Sync;
 
@@ -61,12 +65,29 @@ export function render(ctx) {
     <div class="tiny mute">인바디(전기저항 방식)는 잴 때마다 몇 %p씩 차이가 나요. 한 번보다 추세를 봅니다.</div>
   </section>`;
 
+  const cals = calendarsOf(state.settings);
   const cal = `<section class="card">
-    <h2 class="sec">캘린더 연결</h2>
-    <p class="tiny sub">아이폰 캘린더 앱 → 하단 「캘린더」 → 연결할 캘린더의 ⓘ → 「공개 캘린더」 켜기 → 「링크 공유」로 복사해 붙여넣기. 링크를 아는 사람은 일정을 볼 수 있으니 다른 곳에는 공유하지 마세요.</p>
-    <input id="m-ics" type="url" inputmode="url" placeholder="webcal://p00-caldav.icloud.com/published/2/…" value="${esc(state.settings.icsUrl)}">
-    <div class="row gap mt-s"><button class="btn primary grow" data-act="m-ics">저장하고 불러오기</button>${state.settings.icsUrl ? '<button class="btn ghost" data-act="m-ics-clear">해제</button>' : ''}</div>
-    <div class="tiny ${ctx.events.status === 'error' ? 'warn-t' : 'sub'} mt-s">${esc(ctx.events.message || '')}</div>
+    <div class="row between"><h2 class="sec">캘린더 연결</h2><span class="tiny mute">${cals.length}/${MAX_CALENDARS}</span></div>
+    ${cals.length ? `<ul class="cal-list">${cals.map((c) => {
+      const st = ctx.calendarStatus ? ctx.calendarStatus(c.id) : { text: '' };
+      return `<li>
+        <div class="row between"><b>${esc(c.name)}</b><button class="x" data-act="m-cal-rm" data-v="${c.id}" aria-label="${esc(c.name)} 연결 해제">✕</button></div>
+        <select data-act-change="m-cal-role" data-v="${c.id}" aria-label="역할">${Object.entries(ROLES).map(([k, r]) => `<option value="${k}" ${k === c.role ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>
+        <div class="tiny ${st.bad ? 'warn-t' : 'mute'}">${esc(st.text || maskUrl(c.url))}</div>
+      </li>`;
+    }).join('')}</ul>
+    <button class="btn ghost sm mt-s" data-act="m-cal-refresh">지금 다시 불러오기</button>` : '<p class="tiny sub">아직 연결된 캘린더가 없어요.</p>'}
+    ${cals.length < MAX_CALENDARS ? `<details class="mt" ${cals.length ? '' : 'open'}><summary class="link">+ 캘린더 추가</summary>
+      <p class="tiny sub mt-s">아이폰 캘린더 앱 → 하단 「캘린더」 → 연결할 캘린더의 ⓘ → 「공개 캘린더」 켜기 → 「링크 공유」 → 복사. 캘린더마다 링크가 따로 있어요. 링크를 아는 사람은 일정을 볼 수 있으니 다른 곳에는 공유하지 마세요.</p>
+      <label class="lbl" for="m-cal-name">이름</label>
+      <input id="m-cal-name" maxlength="20" placeholder="예: 아르바이트">
+      <label class="lbl" for="m-cal-url">공개 링크</label>
+      <input id="m-cal-url" type="url" inputmode="url" placeholder="webcal://p00-caldav.icloud.com/published/2/…">
+      <label class="lbl" for="m-cal-role">역할</label>
+      <select id="m-cal-role"><option value="">이름 보고 자동으로</option>${Object.entries(ROLES).map(([k, r]) => `<option value="${k}">${esc(r.name)}</option>`).join('')}</select>
+      <button class="btn primary block mt-s" data-act="m-cal-add">추가하고 불러오기</button>
+    </details>` : ''}
+    <div class="tiny mute mt-s">「알바」 역할 캘린더의 일정은 모두 근무로, 「단어로 알아보기」는 제목에 아래 단어가 있을 때만 근무·과외로 봐요. 근무는 「이번 주」에 자동으로 들어가고 운동 날을 정할 때 쓰여요. AI에는 일정 제목 없이 시간과 캘린더 이름만 보내요.</div>
     <label class="lbl" for="m-words">근무로 알아볼 단어 <span class="tiny mute">쉼표로 구분</span></label>
     <input id="m-words" value="${esc(state.settings.shiftWords.join(', '))}">
     <label class="lbl" for="m-twords">과외로 알아볼 단어</label>
@@ -147,13 +168,43 @@ export const actions = {
   'm-ib-rm': (ctx, el) => confirmSheet('이 인바디 기록을 지울까요?', '', '지우기', () => {
     ctx.state.inbody = ctx.state.inbody.filter((x) => x.id !== el.dataset.v); ctx.save(); ctx.render();
   }, { danger: true }),
-  'm-ics': (ctx) => {
-    const u = document.getElementById('m-ics').value.trim();
-    if (u && !/^(webcal|https?):\/\/[^\s]+$/i.test(u)) { toast('webcal:// 또는 https:// 로 시작하는 링크를 붙여넣어 주세요'); return; }
-    ctx.state.settings.icsUrl = u; ctx.save();
+  'm-cal-add': (ctx) => {
+    const name = document.getElementById('m-cal-name').value.trim();
+    const url = document.getElementById('m-cal-url').value.trim();
+    const role = document.getElementById('m-cal-role').value || guessRole(name);
+    if (!name) { toast('캘린더 이름을 적어 주세요 (예: 아르바이트)'); return; }
+    if (!/^(webcal|https?):\/\/\S+$/i.test(url)) { toast('webcal:// 또는 https:// 로 시작하는 링크를 붙여넣어 주세요'); return; }
+    const list = calendarsOf(ctx.state.settings);
+    if (list.some((c) => c.url === url)) { toast('이미 연결된 링크예요'); return; }
+    if (list.length >= MAX_CALENDARS) { toast(`캘린더는 ${MAX_CALENDARS}개까지 연결할 수 있어요`); return; }
+    list.push(cleanCalendar({ name, url, role }));
+    ctx.state.settings.calendars = list; ctx.save();
+    toast(`「${name}」 추가 · ${ROLES[role].short} 역할`);
     ctx.refreshCalendar(true);
   },
-  'm-ics-clear': (ctx) => { ctx.state.settings.icsUrl = ''; ctx.save(); ctx.refreshCalendar(true); },
+  'm-cal-rm': (ctx, el) => {
+    const c = calendarsOf(ctx.state.settings).find((x) => x.id === el.dataset.v);
+    if (!c) return;
+    confirmSheet(`「${c.name}」 연결을 해제할까요?`, '이 캘린더에서 자동으로 들어온 앞으로의 근무도 함께 빠져요. 지난 기록과 직접 넣은 근무는 그대로예요.', '해제', () => {
+      ctx.state.settings.calendars = calendarsOf(ctx.state.settings).filter((x) => x.id !== c.id);
+      const gone = ctx.state.shifts.filter((s) => s.src === 'ics' && s.cal === c.id && s.date >= ctx.today);
+      ctx.state.shifts = ctx.state.shifts.filter((s) => !gone.includes(s));
+      [...new Set(gone.map((s) => weekStart(s.date)))].forEach((ws) => { ensureWeek(ctx.state, ws); planWeek(ctx.state, ws, ctx.today > ws ? ctx.today : ws); });
+      ctx.save(); ctx.refreshCalendar(true);
+    });
+  },
+  'm-cal-role': (ctx, el) => {
+    const list = calendarsOf(ctx.state.settings);
+    const c = list.find((x) => x.id === el.dataset.v);
+    if (!c || !ROLES[el.value]) return;
+    c.role = el.value;
+    ctx.state.settings.calendars = list;
+    // 역할이 바뀌면 이 캘린더에서 온 앞으로의 근무를 새 역할로 다시 맞춘다
+    ctx.state.shifts = ctx.state.shifts.filter((s) => !(s.src === 'ics' && s.cal === c.id && s.date >= ctx.today));
+    ctx.save(); toast(`「${c.name}」 → ${ROLES[c.role].short}`);
+    ctx.refreshCalendar(true);
+  },
+  'm-cal-refresh': (ctx) => ctx.refreshCalendar(true),
   'm-words': (ctx) => {
     ctx.state.settings.shiftWords = words(document.getElementById('m-words').value);
     ctx.state.settings.tutorWords = words(document.getElementById('m-twords').value);

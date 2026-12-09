@@ -65,14 +65,24 @@ export function morningReport(state, date, events, hour = 8) {
   if (yl.length) sections.push({ key: 'yesterday', title: '어제', lines: yl });
 
   /* 오늘 일정 */
-  const tl = [];
-  if (Array.isArray(events)) events.forEach((e) => tl.push(e.allDay ? `종일 · ${e.title}` : `${e.start}–${e.end} · ${e.title}`));
-  shiftsOn(state, date).forEach((s) => {
-    const dup = Array.isArray(events) && events.some((e) => e.start === s.start && e.title === s.label);
-    if (!dup) tl.push(`${s.start}–${s.end} · ${s.kind === 'tutor' ? '과외' : '근무'}${s.label ? ` (${s.label})` : ''} · ${spanHours(s.start, s.end)}시간`);
+  // 화면에는 제목까지, AI 에는 시간과 캘린더 이름만 (일정 제목은 개인 정보일 수 있어서)
+  const tl = [], al = [];
+  const shifts = shiftsOn(state, date);
+  if (Array.isArray(events)) events.forEach((e) => {
+    if (!e.allDay && shifts.some((s) => s.start === e.start && s.label === String(e.title).slice(0, 20))) return;   // 근무로 따로 적는다
+    const when = e.allDay ? '종일' : `${e.start}–${e.end}`;
+    tl.push(`${when} · ${e.title}${e.calName ? ` [${e.calName}]` : ''}`);
+    al.push(`${when} · ${e.calName || '일정'}`);
   });
-  if (!tl.length) tl.push(events === null ? '캘린더가 연결되지 않았어요. 일정은 「이번 주」에서 넣을 수 있어요.' : '등록된 일정이 없어요.');
-  sections.push({ key: 'schedule', title: '오늘 일정', lines: tl });
+  shifts.forEach((s) => {
+    const k = s.kind === 'tutor' ? '과외' : '근무';
+    tl.push(`${s.start}–${s.end} · ${k}${s.label ? ` (${s.label})` : ''} · ${spanHours(s.start, s.end)}시간`);
+    al.push(`${s.start}–${s.end} · ${k} · ${spanHours(s.start, s.end)}시간`);
+  });
+  const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  tl.sort(order); al.sort(order);
+  if (!tl.length) { const m = events === null ? '캘린더가 연결되지 않았어요. 일정은 「이번 주」에서 넣을 수 있어요.' : '등록된 일정이 없어요.'; tl.push(m); al.push(m); }
+  sections.push({ key: 'schedule', title: '오늘 일정', lines: tl, aiLines: al });
 
   /* 운동 */
   const wl = [];
@@ -127,7 +137,7 @@ export function morningReport(state, date, events, hour = 8) {
 
 /* AI 에게는 숫자와 사실만 보낸다. 메모·일기 원문은 보내지 않는다 */
 export function aiPrompt(report) {
-  const facts = report.sections.map((s) => `[${s.title}] ${s.lines.join(' / ')}`).join('\n');
+  const facts = report.sections.map((s) => `[${s.title}] ${(s.aiLines || s.lines).join(' / ')}`).join('\n');
   return `너는 사용자의 개인 AI 비서 FRIDAY다. 침착하고 간결하게, 상황을 보고하듯 말한다. 호칭은 "보스". 약간의 위트는 좋지만 과장·이모지·영어 섞기는 하지 않는다. 실패나 빠진 날을 탓하지 않고, 작게 다시 시작하도록 돕는다. 의학적 진단이나 처방은 하지 않는다.
 아래 사실만 사용해서 오늘 아침 브리핑을 한국어 2~3문장으로 써라. 숫자를 바꾸거나 없는 사실을 지어내지 마라. 목록·제목 없이 문장만.
 

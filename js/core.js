@@ -93,7 +93,10 @@ export function defaultState() {
       ptLeft: 0                           // 남은 PT 회차
     },
     settings: {
-      icsUrl: '',
+      icsUrl: '',                         // (예전 버전) 하나짜리 링크 — calendars 로 옮긴다
+      calendars: [],                      // {id,name,url,role:'work'|'tutor'|'auto'|'info'}
+      icsHidden: [],                      // 직접 지운 캘린더 근무 (다시 넣지 않음)
+      routines: null,                     // 분할별 루틴 — 비우면 기본 루틴
       ai: true,
       shiftWords: ['알바', '근무', '과외'],
       tutorWords: ['과외'],
@@ -124,6 +127,14 @@ export function normalize(raw) {
   out.profile.weeklySessions = clamp(Math.round(num(out.profile.weeklySessions, 5)), 2, 7);
   if (!Array.isArray(out.settings.shiftWords)) out.settings.shiftWords = d.settings.shiftWords.slice();
   if (!Array.isArray(out.settings.tutorWords)) out.settings.tutorWords = d.settings.tutorWords.slice();
+  if (!Array.isArray(out.settings.calendars)) out.settings.calendars = [];
+  if (!Array.isArray(out.settings.icsHidden)) out.settings.icsHidden = [];
+  if (out.settings.icsUrl && !out.settings.calendars.length) {
+    out.settings.calendars = [{ id: 'cal-legacy', name: '캘린더', url: String(out.settings.icsUrl), role: 'auto' }];
+  }
+  out.settings.icsUrl = '';
+  const r = out.settings.routines;
+  out.settings.routines = r && typeof r === 'object' && !Array.isArray(r) ? r : null;
 
   const withId = (list, need) => arr(list)
     .filter((x) => x && typeof x === 'object' && (!need || isYmd(x[need])))

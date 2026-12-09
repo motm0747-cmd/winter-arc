@@ -21,7 +21,7 @@ It's part of the FRIDAY project, and FRIDAY calls you "보스" (boss).
 ## Features
 
 - **Today**: D‑day and phase, recovery card, FRIDAY morning briefing (calendar, shifts, sleep), "today's three things" (workout, protein, check‑in), daily quote (every quote has a verifiable source).
-- **Workout**: today's suggested routine by split, with double progression (upper body +2.5 kg, lower body +5 kg). Set logging (weight × reps × RPE), the previous session's numbers, a strength‑drop warning during the cut, deload weeks, a PT session counter.
+- **Workout**: freely editable routine for each split (reorder, supersets, bodyweight exercises, alternative-exercise notes). **FRIDAY routine check** gives weekly sets per muscle, estimated session length and order/balance tips, plus optional AI advice. Today's suggested routine by split, with double progression (upper body +2.5 kg, lower body +5 kg). Set logging (weight × reps × RPE), the previous session's numbers, a strength‑drop warning during the cut, deload weeks, a PT session counter.
 - **Food**: phase targets (maintenance → −500 kcal), meal logging in protein "blocks" (clean / regular / free meal), weekly bars, 7‑day average weight trend.
 - **This week**: base/stretch progress, daily schedule (shifts and planned workouts), adding shifts, auto‑reschedule, calendar import, review, adjustment history, mindset cards.
 - **Me**: profile, InBody history, sync, calendar link, AI toggle, protein block editor, backup and restore.
@@ -47,8 +47,9 @@ It's part of the FRIDAY project, and FRIDAY calls you "보스" (boss).
 3. **AI**: it reuses Flow's `ai` function as is. Nothing extra to set up.
 4. **GitHub Pages**: Settings → Pages → Deploy from branch → `main` / root.
 5. **iPhone**: open the Pages address in Safari → Share → **Add to Home Screen**. Then log in under "나 → 계정" (Me → Account) with your FRIDAY Flow account.
-6. **Calendar link**: in the iPhone Calendar app → Calendars → (i) next to the calendar → turn on **Public Calendar** → Share Link → paste it under "나 → 캘린더" (Me → Calendar).
-   Events whose title contains `알바` (part‑time job), `근무` (shift) or `과외` (tutoring) are treated as shifts and taken into account when placing workouts. You can change the keywords.
+6. **Calendar links (up to 10)**: in the iPhone Calendar app → Calendars → (i) next to each calendar → turn on **Public Calendar** → Share Link → add it under "나 → 캘린더 연결" (Me → Calendar) one calendar at a time.
+   Choose a role for each calendar: **알바** (every event is a shift) / **과외** (every event is tutoring) / **단어로 알아보기** (an event counts as a shift only if its title contains a keyword) / **브리핑에만 표시** (shown in the briefing only).
+   Shifts within the next 3 weeks are synced into "이번 주" (This week) automatically and used when placing workouts. Event titles are not sent to the AI.
 
 Personal data (body stats, records) is never in the code. You enter it during onboarding. It's stored on the device, and in Supabase only for the signed‑in account (with RLS).
 
