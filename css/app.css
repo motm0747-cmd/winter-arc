@@ -532,3 +532,16 @@ details > summary.row { display: flex; }
 .tq-opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; }
 .tq-opts .chip { justify-content: center; padding-left: 4px; padding-right: 4px; }
 .tq-opts .chip.on { background: var(--ice); color: #06121F; border-color: var(--ice); }
+.msg .fb { display: block; margin: 6px 0 0 auto; background: none; border: none; color: var(--mute); font-size: .68rem; cursor: pointer; padding: 2px 0; opacity: .7; }
+.msg .fb.on { color: var(--warn); opacity: 1; }
+.upd-bar { position: fixed; left: 12px; right: 12px; top: calc(env(safe-area-inset-top) + 8px); z-index: 90; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--ice-line); box-shadow: 0 10px 30px rgba(0,0,0,.45); font-size: .88rem; }
+
+/* 탭 묶음 · FRIDAY 버튼 */
+.subtabs { display: flex; gap: 4px; padding: 4px; margin: 0 0 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line-2); }
+.subtabs button { flex: 1; border: none; background: transparent; color: var(--mute); font: inherit; font-weight: 700; font-size: .86rem; padding: 8px 0; border-radius: 10px; cursor: pointer; }
+.subtabs button.on { background: var(--ice-soft); color: var(--ice-deep); }
+.top-r { display: flex; align-items: center; gap: 12px; }
+.fri-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--ice-line); background: var(--ice-soft); color: var(--ice-deep); font: inherit; font-size: .72rem; font-weight: 800; letter-spacing: .12em; padding: 6px 11px; border-radius: 999px; cursor: pointer; }
+.fri-btn i { width: 7px; height: 7px; border-radius: 50%; background: var(--ice); box-shadow: 0 0 8px var(--ice); }
+body.onboarding .fri-btn { display: none; }
+.chat-head [data-new] { white-space: nowrap; flex: none; }

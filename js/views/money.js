@@ -133,7 +133,7 @@ function payBreak(p) {
 }
 
 /* ── FRIDAY 와 돈 이야기 (목표 제안 카드 포함) ── */
-function goalCard(g) {
+export function goalCard(g) {
   return `<div class="pp">
     <label class="lbl">이름<input data-k="name" value="${esc(g.name)}" maxlength="20"></label>
     <div class="grid2">
@@ -144,7 +144,7 @@ function goalCard(g) {
     ${g.why ? `<div class="tiny sub mt-s">${esc(g.why)}</div>` : ''}
   </div>`;
 }
-function readGoalCard(el, base, today) {
+export function readGoalCard(el, base, today) {
   const v = (k) => el.querySelector(`[data-k="${k}"]`)?.value;
   return readGoal({ goal: { name: v('name') || base.name, amount: v('amount'), due: v('due'), start: v('start'), why: base.why } }, today);
 }

@@ -9,6 +9,7 @@
  * } */
 import { esc } from '../core.js';
 import { openSheet, toast, confirmSheet } from '../ui.js';
+import { logFeedback, triedJson } from '../feedback.js';
 import { ask, aiReady, aiBlocker, extractJson, speech, chatOf, pushChat, clearChat, fmtSpeech } from '../friday.js';
 
 export function openChat(ctx, cfg) {
@@ -20,7 +21,8 @@ export function openChat(ctx, cfg) {
     if (m.safety) return `<div class="msg fri safety"><div class="fr-tag">FRIDAY · 안전 먼저</div><p>${esc(m.text)}</p>${cfg.safetyHtml ? cfg.safetyHtml() : ''}</div>`;
     const card = m.proposal ? `<div class="prop ${m.applied ? 'applied' : ''}" data-mid="${m.id}">${cfg.card(m.proposal, m)}
       ${m.applied ? '<div class="prop-done">✓ 적용했어요</div>' : '<button class="btn primary block mt-s" data-apply>이대로 적용</button>'}</div>` : '';
-    return `<div class="msg fri"><div class="fr-tag">FRIDAY</div>${fmtSpeech(m.text, esc) || (m.proposal ? '<p>제안을 정리했어요.</p>' : '')}${card}</div>`;
+    return `<div class="msg fri"><div class="fr-tag">FRIDAY</div>${fmtSpeech(m.text, esc) || (m.proposal ? '<p>제안을 정리했어요.</p>' : '')}${card}
+      <button class="fb ${m.flagged ? 'on' : ''}" data-flag="${m.id}" aria-label="이상한 답으로 표시">${m.flagged ? '표시함' : '이상해요'}</button></div>`;
   };
 
   const body = () => {
@@ -33,7 +35,7 @@ export function openChat(ctx, cfg) {
       </div>
       ${cfg.chips && cfg.chips.length ? `<div class="chips chat-chips">${cfg.chips.map((c) => `<button class="chip sm" data-chip="${esc(c)}" ${busy ? 'disabled' : ''}>${esc(c)}</button>`).join('')}</div>` : ''}
       <div class="chat-in"><textarea id="chat-text" rows="1" maxlength="500" placeholder="FRIDAY에게 말하기…" ${busy ? 'disabled' : ''}></textarea><button class="btn primary" data-send ${busy ? 'disabled' : ''} aria-label="보내기">↑</button></div>
-      <div class="tiny mute">${esc(cfg.privacy || '대화 내용은 AI(Gemini)로 보내져요. 체크인 메모는 보내지 않아요.')}</div>`;
+      <div class="tiny mute">${esc(cfg.privacy || '대화 내용은 AI(Gemini, 무료 등급)로 보내져요. 체크인 메모는 보내지 않아요.')}</div>`;
   };
 
   let root = null;
@@ -47,6 +49,15 @@ export function openChat(ctx, cfg) {
     if (log) log.scrollTop = log.scrollHeight;
     root.querySelector('[data-send]')?.addEventListener('click', () => send(root.querySelector('#chat-text').value));
     root.querySelectorAll('[data-chip]').forEach((b) => { b.onclick = () => send(b.dataset.chip); });
+    root.querySelectorAll('[data-flag]').forEach((b) => {
+      b.onclick = () => {
+        const msg = (state.chat || []).find((m) => m.id === b.dataset.flag);
+        if (!msg || msg.flagged) return;
+        msg.flagged = true; ctx.save();
+        logFeedback('bad', cfg.topic, msg.text + (msg.proposal ? '\n[제안] ' + JSON.stringify(msg.proposal) : ''));
+        toast('표시했어요. 「나 → FRIDAY」에서 모아 볼 수 있어요.'); draw();
+      };
+    });
     root.querySelector('[data-retry]')?.addEventListener('click', () => { err = ''; run(lastUser); });
     root.querySelector('[data-new]')?.addEventListener('click', () => confirmSheet('대화를 새로 시작할까요?', '지금까지의 대화는 지워져요. 적용한 목표는 그대로예요.', '새로 시작', () => { clearChat(state, cfg.topic); ctx.save(); openChat(ctx, cfg); }));
     root.querySelectorAll('.prop [data-apply]').forEach((b) => {
@@ -71,6 +82,7 @@ export function openChat(ctx, cfg) {
       const text = await ask(cfg.prompt(prior, userText));
       const json = extractJson(text);
       const prop = json ? cfg.read(json) : null;
+      if (!prop && triedJson(text)) logFeedback('format', cfg.topic, text);   // 제안 형식이 깨진 답은 자동으로 모은다
       const said = speech(text);
       pushChat(state, cfg.topic, 'fri', said || (prop ? '' : text), prop ? { proposal: prop } : {});
       ctx.save();

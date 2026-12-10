@@ -130,7 +130,7 @@ export function render(ctx) {
   const shareCard = `<section class="card">
     <h2 class="sec">FRIDAY에게 보내는 것</h2>
     <label class="check"><input type="checkbox" data-act-change="mi-share" ${share === true ? 'checked' : ''}> 마음 점수 요약을 FRIDAY와 공유</label>
-    <div class="tiny sub mt-s">보내는 것: 기분·에너지·스트레스 점수와 평균, 패턴, 자가점검 총점과 구간, 운동·수면·근무 여부.<br>보내지 않는 것: 한 줄 메모(일기), 자가점검 문항별 답.</div>
+    <div class="tiny sub mt-s">보내는 것: 기분·에너지·스트레스 점수와 평균, 패턴, 자가점검 총점과 구간, 운동·수면·근무 여부.<br>보내지 않는 것: 한 줄 메모(일기), 자가점검 문항별 답.<br>무료 Gemini 는 Google 약관상 보낸 내용이 서비스 개선에 쓰이거나 사람이 검토할 수 있어요.</div>
     <div class="tiny mute mt-s">${esc(SCALE_NOTE)}</div>
   </section>`;
 
@@ -142,6 +142,7 @@ function askShare(ctx, then) {
   if (ctx.state.settings.mindAI === true || ctx.state.settings.mindAI === false) return then();
   openSheet(`<h3 class="sheet-title">마음 대화를 시작하기 전에</h3>
     <p class="sub">FRIDAY가 보스의 흐름을 보고 이야기하려면 마음 점수 요약을 AI(Gemini)로 보내야 해요.</p>
+    <div class="note">지금은 <b>무료 Gemini</b>를 써요. Google 약관상 무료 등급으로 보낸 내용은 Google 서비스 개선에 쓰일 수 있고 사람이 검토할 수도 있어요. 그래서 공유는 기본으로 꺼져 있어요.</div>
     <ul class="dots"><li>보내는 것: 체크인 점수(기분·에너지·스트레스), 패턴, 자가점검 총점</li><li>보내지 않는 것: 한 줄 메모, 문항별 답</li></ul>
     <p class="tiny mute">「마음」 탭 아래에서 언제든 바꿀 수 있어요. 공유하지 않아도 대화는 할 수 있어요.</p>
     <div class="row gap mt"><button class="btn ghost grow" id="sh-no">대화만</button><button class="btn primary grow" id="sh-yes">공유하고 시작</button></div>`, {
@@ -160,7 +161,7 @@ export function openMindTalk(ctx) {
     title: '마음 이야기',
     sub: '판단하지 않아요. 같이 정리하고, 아주 작은 행동 하나를 정해요.',
     chips: ['오늘 좀 지쳤어', '걱정이 많아', '잠을 잘 못 자', '의욕이 없어', '좋은 일이 있었어'],
-    privacy: state.settings.mindAI === true ? '대화와 마음 점수 요약이 AI(Gemini)로 보내져요. 메모와 문항별 답은 보내지 않아요.' : '대화 내용만 AI(Gemini)로 보내져요. 점수는 공유하지 않아요.',
+    privacy: state.settings.mindAI === true ? '대화와 마음 점수 요약이 AI(Gemini, 무료 등급)로 보내져요. 메모와 문항별 답은 보내지 않아요.' : '대화 내용만 AI(Gemini, 무료 등급)로 보내져요. 점수는 공유하지 않아요.',
     guard: (t) => (crisisIn(t) ? CRISIS_TEXT : ''),
     safetyHtml: () => helpHtml(true),
     prompt: (hist, user) => mindChatPrompt(state, ctx.today, hist, user),

@@ -3,6 +3,7 @@
  *  · 기록: 단백질 블록 탭 또는 "점심 순대국밥"처럼 말로 — FRIDAY가 단백질·칼로리를 추정한다.
  *  · 검토: 저녁에 식단을 열면 그날 식단을 한 번 자동 검토, 주간 돌아보기는 버튼으로. */
 import { esc, uid, num, addDays, weekStart, weekDays, fmtFull, fmtMD, DOW_KO, dow, day as dayOf, hourNow } from '../core.js';
+import { logFeedback } from '../feedback.js';
 import { phaseOf, ARC } from '../arc.js';
 import { foodsOf, MEAL_KINDS, proteinOf, mealCounts, weightTrend, rateAdvice, fatGoal, targets } from '../health.js';
 import { proteinTarget } from '../plan.js';
@@ -119,7 +120,7 @@ function reviewToday(ctx) {
 }
 
 /* ── 목표 정하기 대화 ── */
-function periodCard(prop) {
+export function periodCard(prop) {
   return `<div class="tiny sub">다시 이야기할 날: ${fmtFull(prop.checkin)}</div>
     ${prop.periods.map((p, i) => `<div class="pp" data-i="${i}">
       <div class="row between"><b>${esc(p.label)}</b><span class="tiny mute">${fmtMD(p.from)} – ${fmtMD(p.to)}</span></div>
@@ -134,7 +135,7 @@ function periodCard(prop) {
       ${p.notes.length ? `<ul class="pp-notes">${p.notes.map((n) => `<li class="${n.hard ? 'hard' : ''}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
     </div>`).join('')}`;
 }
-function readEdited(ctx, prop, el) {
+export function readEdited(ctx, prop, el) {
   const periods = prop.periods.map((p, i) => {
     const box = el.querySelector(`.pp[data-i="${i}"]`);
     const g = (k) => num(box?.querySelector(`[data-k="${k}"]`)?.value, p[k]);
@@ -144,7 +145,7 @@ function readEdited(ctx, prop, el) {
   });
   return { ...prop, periods };
 }
-function mountPeriodCard(ctx) {
+export function mountPeriodCard(ctx) {
   return (el) => {
     el.querySelectorAll('.pp').forEach((box) => {
       const upd = () => {
@@ -155,7 +156,7 @@ function mountPeriodCard(ctx) {
     });
   };
 }
-function applyFood(ctx, src) {
+export function applyFood(ctx, src) {
   return (prop, el) => {
     const edited = readEdited(ctx, prop, el);
     const hard = edited.periods.flatMap((p) => p.notes.filter((n) => n.hard));
@@ -204,7 +205,7 @@ async function sayMeal(ctx, text) {
   try {
     const out = await ask(mealParsePrompt(ctx.state, t, slotNow()));
     const meal = readMeal(extractJson(out), slotNow());
-    if (!meal) throw new Error('음식을 알아보지 못했어요. 조금 더 구체적으로 적어 주세요.');
+    if (!meal) { logFeedback('format', 'meal', out); throw new Error('음식을 알아보지 못했어요. 조금 더 구체적으로 적어 주세요.'); }
     confirmMeal(ctx, meal, t);
   } catch (e) {
     toast(e.message || String(e), 3600);

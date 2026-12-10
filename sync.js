@@ -723,7 +723,15 @@
           return (res.data && res.data.text) || '';
         });
       };
-      return tryAt(0);
+      // 응답이 멈추면 끝없이 기다리지 않는다 — 30초 뒤 실패로 돌려 「다시 시도」를 보여 준다
+      var limit = new Promise(function (_, rej) {
+        setTimeout(function () { rej(new Error('FRIDAY 응답이 30초 넘게 없어요. 네트워크를 확인하고 다시 시도해 주세요')); }, self.aiTimeoutMs || 30000);
+      });
+      return Promise.race([tryAt(0), limit]).catch(function (e) {
+        var m = String(e && e.message || e);
+        if (/429|quota|RESOURCE_EXHAUSTED|rate/i.test(m)) throw new Error('오늘 AI 무료 사용량을 다 썼거나 잠시 너무 많이 불렀어요. 조금 뒤(길면 내일) 다시 해 주세요');
+        throw e;
+      });
     },
 
     /* supabase-js 는 Edge Function 이 4xx/5xx 를 주면 'non-2xx status code' 라는

@@ -6,6 +6,8 @@ import { ARC } from '../arc.js';
 import { SPLITS, fatGoal, latestBody, targets, DEFAULT_FOODS, foodsOf } from '../health.js';
 import { phaseOf } from '../arc.js';
 import { openSheet, closeSheet, toast, confirmSheet, val, fmtN } from '../ui.js';
+import { feedbackList, feedbackText, clearFeedback } from '../feedback.js';
+import { VERSION } from '../version.js';
 
 /* 링크는 앞부분만 보여 준다 (화면 캡처로 새지 않게) */
 const maskUrl = (u) => { try { const x = new URL(String(u).replace(/^webcal/i, 'https')); return `${x.host}/…${x.pathname.slice(-4)}`; } catch (e) { return '링크'; } };
@@ -96,8 +98,17 @@ export function render(ctx) {
   </section>`;
 
   const acct = `<section class="card"><h2 class="sec">계정 · 동기화</h2>${syncBlock(ctx)}
-    <label class="check mt"><input type="checkbox" data-act="m-ai" ${state.settings.ai ? 'checked' : ''}> AI 브리핑 문장 (로그인 필요)</label>
-    <div class="tiny mute">AI에는 숫자와 일정 요약만 보내요. 체크인 메모는 보내지 않아요. 무료 등급 AI에 보낸 내용은 서비스 개선에 쓰일 수 있어요.</div>
+  </section>`;
+  const fb = feedbackList();
+  const fridayCard = `<section class="card"><h2 class="sec">FRIDAY · AI</h2>
+    <label class="check"><input type="checkbox" data-act="m-ai" ${state.settings.ai ? 'checked' : ''}> FRIDAY AI 기능 켜기 (대화·검토·브리핑 · 로그인 필요)</label>
+    <div class="note mt-s">지금은 <b>무료 Gemini</b>를 써요. Google 약관상 무료 등급으로 보낸 내용은 Google 서비스 개선에 쓰일 수 있고, 사람이 검토할 수도 있어요.
+      <ul class="dots tiny"><li>보내지 않는 것: 체크인 한 줄 메모, 자가점검 문항별 답, 캘린더 일정 제목, 가계부 메모</li>
+      <li>마음 점수는 「마음」에서 공유를 켰을 때만 요약으로 보내요</li>
+      <li>대화에 실명·학번·연락처 같은 개인정보는 적지 마세요</li></ul></div>
+    <h3 class="sec2 mt">이상한 답 모음 <span class="tiny mute">${fb.length}개 · 이 기기에만</span></h3>
+    <p class="tiny sub">대화에서 「이상해요」를 누른 답과, 제안 형식이 깨진 답이 자동으로 모여요. 복사해서 개발 대화에 붙여 주면 FRIDAY를 다듬을게요.</p>
+    <div class="row gap mt-s"><button class="btn ghost sm grow" data-act="m-fb-copy" ${fb.length ? '' : 'disabled'}>복사</button><button class="btn ghost sm" data-act="m-fb-clear" ${fb.length ? '' : 'disabled'}>비우기</button></div>
   </section>`;
 
   const foods = foodsOf(state);
@@ -112,9 +123,10 @@ export function render(ctx) {
     <label class="btn ghost sm file">백업에서 복원<input type="file" accept="application/json,.json" data-act-change="m-import" hidden></label>
     <button class="btn danger sm" data-act="m-reset">처음부터 다시</button></div>
     <div class="tiny mute mt-s">Winter Arc ${ARC.start} ~ ${ARC.end} · 아이폰은 Safari 공유 → 「홈 화면에 추가」로 설치해요.</div>
+    <div class="row between mt-s"><span class="tiny mute">앱 버전 <b>${esc(VERSION)}</b></span><button class="link tiny" data-act="m-update">업데이트 확인</button></div>
   </section>`;
 
-  return profile + inbody + acct + cal + foodsCard + data;
+  return profile + inbody + acct + fridayCard + (ctx.pushCard ? ctx.pushCard(ctx) : '') + cal + foodsCard + data;
 }
 
 export function openInbody(ctx, after) {
@@ -146,6 +158,20 @@ export function openInbody(ctx, after) {
 const words = (s) => s.split(/[,，]/).map((x) => x.trim()).filter(Boolean).slice(0, 12);
 
 export const actions = {
+  'm-fb-copy': async () => {
+    const t = feedbackText();
+    try { await navigator.clipboard.writeText(t); toast('복사했어요. 개발 대화에 붙여 넣어 주세요.'); }
+    catch (e) { openSheet(`<h3 class="sheet-title">이상한 답 모음</h3><textarea rows="12" readonly style="width:100%">${esc(t)}</textarea>`); }
+  },
+  'm-fb-clear': (ctx) => confirmSheet('모아 둔 답을 비울까요?', '', '비우기', () => { clearFeedback(); ctx.render(); }),
+  'm-update': async () => {
+    toast('새 버전을 확인하는 중…');
+    try {
+      const reg = 'serviceWorker' in navigator && await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update();
+    } catch (e) {}
+    setTimeout(() => location.reload(), 900);
+  },
   'm-profile': (ctx) => {
     const p = ctx.state.profile;
     const v = (id) => document.getElementById(id).value.trim();

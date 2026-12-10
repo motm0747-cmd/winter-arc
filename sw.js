@@ -1,15 +1,15 @@
 /* ═══════════════════════════════════════════════════════════════════════
  * Winter Arc — 서비스워커
  * 앱 껍데기는 캐시해서 오프라인에도 뜨게 하고, Supabase 호출은 절대 캐시하지 않는다.
- * 파일을 바꾸면 CACHE 버전을 올린다 — 이전 캐시는 자동으로 지워진다.
+ * 파일을 바꾸면 CACHE 이름을 js/version.js 의 VERSION 과 같이 올린다 — 이전 캐시는 자동으로 지워진다.
  * ═══════════════════════════════════════════════════════════════════════ */
-const CACHE = 'winter-arc-v6';
+const CACHE = 'winter-arc-2026.12.10-b';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './config.js', './sync.js', './vendor/supabase.js',
   './css/app.css',
   './js/app.js', './js/core.js', './js/arc.js', './js/health.js', './js/plan.js', './js/coach.js',
-  './js/quotes.js', './js/ics.js', './js/calendars.js', './js/ui.js', './js/friday.js', './js/nutrition.js', './js/money.js', './js/mind.js',
-  './js/views/today.js', './js/views/train.js', './js/views/food.js', './js/views/week.js', './js/views/routine.js', './js/views/chat.js', './js/views/money.js', './js/views/mind.js',
+  './js/quotes.js', './js/ics.js', './js/calendars.js', './js/ui.js', './js/friday.js', './js/nutrition.js', './js/money.js', './js/mind.js', './js/version.js', './js/feedback.js',
+  './js/views/today.js', './js/views/train.js', './js/views/food.js', './js/views/week.js', './js/views/routine.js', './js/views/chat.js', './js/views/money.js', './js/views/mind.js', './js/views/hub.js',
   './js/views/me.js', './js/views/checkin.js', './js/views/onboard.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/apple-touch-icon.png'
 ];

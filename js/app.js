@@ -3,6 +3,7 @@
  * 화면 전환, 클릭 위임, 캘린더·AI 불러오기, 동기화 연결.
  * ═══════════════════════════════════════════════════════════════════════ */
 import { loadState, saveState, normalize, today as todayOf, hourNow, addDays, weekStart, KEY } from './core.js';
+import { VERSION } from './version.js';
 import { ensureWeek, planWeek } from './plan.js';
 import { calendarsOf, expandAll, syncShifts } from './calendars.js';
 import { parseICS, eventsOn } from './ics.js';
@@ -15,6 +16,7 @@ import * as Week from './views/week.js';
 import * as Me from './views/me.js';
 import * as Money from './views/money.js';
 import * as Mind from './views/mind.js';
+import { openFriday } from './views/hub.js';
 import * as Onboard from './views/onboard.js';
 
 const VIEWS = { today: Today, train: Train, food: Food, week: Week, money: Money, mind: Mind, me: Me };
@@ -22,8 +24,13 @@ const ICS_CACHE = 'arc_ics_cache';
 const ACTIONS = {
   ...Today.actions, ...Train.actions, ...Food.actions, ...Week.actions, ...Money.actions, ...Mind.actions, ...Me.actions, ...Onboard.actions,
   'sheet-close': () => closeSheet(),
-  tab: (ctx, el) => ctx.go(el.dataset.v)
+  tab: (ctx, el) => ctx.go(el.dataset.v),
+  friday: (ctx) => openFriday(ctx)
 };
+/* 탭 묶음 — 아래 탭은 5개. 「오늘」 안에 오늘/이번 주, 「생활」 안에 돈/마음 */
+const GROUPS = { today: ['today', 'week'], life: ['mind', 'money'] };
+const groupOf = (tab) => Object.keys(GROUPS).find((g) => GROUPS[g].includes(tab)) || tab;
+const SUB_LABEL = { today: '오늘', week: '이번 주', mind: '마음', money: '돈' };
 
 const ctx = {
   state: loadState(),
@@ -37,7 +44,9 @@ const ctx = {
   save() { saveState(this.state); },
   replaceState(s) { this.state = s; this.save(); this.render(); },
   go(tab, opts = {}) {
+    if (tab === 'life') tab = this.lastLife || 'mind';
     if (!VIEWS[tab]) tab = 'today';
+    if (GROUPS.life.includes(tab)) this.lastLife = tab;
     this.tab = tab;
     if (tab === 'train') this.trainDate = opts.date || null;
     if (tab === 'week') this.weekView = opts.ws || null;
@@ -65,12 +74,14 @@ function render() {
       ensureWeek(ctx.state, ws);
       if (fresh) ctx.save();            // 새 주의 계획은 만들자마자 저장 (다른 기기와 같은 계획을 보게)
     }
-    view.innerHTML = onboarding ? Onboard.render(ctx) : VIEWS[ctx.tab].render(ctx);
+    const g = GROUPS[groupOf(ctx.tab)];
+    const sub = !onboarding && g ? `<div class="subtabs" role="tablist">${g.map((t) => `<button role="tab" data-act="tab" data-v="${t}" class="${t === ctx.tab ? 'on' : ''}" aria-selected="${t === ctx.tab}">${SUB_LABEL[t]}</button>`).join('')}</div>` : '';
+    view.innerHTML = onboarding ? Onboard.render(ctx) : sub + VIEWS[ctx.tab].render(ctx);
   } catch (e) {
     console.error(e);
     view.innerHTML = `<section class="card"><b>화면을 그리다 문제가 생겼어요.</b><p class="sub">기록은 안전해요. 새로고침해 주세요. (${String(e && e.message || e).replace(/</g, '&lt;')})</p></section>`;
   }
-  document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.v === ctx.tab));
+  document.querySelectorAll('.tabbar button').forEach((b) => b.classList.toggle('on', (b.dataset.group || b.dataset.v) === groupOf(ctx.tab)));
   if (!onboarding) window.scrollTo(0, y);
   renderSyncDot();
 }
@@ -254,7 +265,26 @@ else window.addEventListener('load', startSync);
 refreshCalendar(false);
 
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    // 앱을 오래 켜 두어도 30분마다 새 버전을 확인한다
+    setInterval(() => reg.update().catch(() => {}), 30 * 60e3);
+  }).catch(() => {});
+  // 새 서비스워커가 자리를 잡으면 = 새 버전 파일이 준비됨 → 새로 고침 안내
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController || document.getElementById('upd-bar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'upd-bar'; bar.className = 'upd-bar';
+    bar.innerHTML = '<span>새 버전이 준비됐어요</span><button class="btn primary sm">새로 고침</button>';
+    bar.querySelector('button').onclick = () => location.reload();
+    document.body.appendChild(bar);
+  });
 }
+/* 버전이 바뀐 뒤 처음 열면 한 번 알려 준다 */
+try {
+  const seen = localStorage.getItem('arc_version');
+  if (seen && seen !== VERSION) setTimeout(() => toast(`새 버전 ${VERSION}으로 업데이트됐어요`), 600);
+  localStorage.setItem('arc_version', VERSION);
+} catch (e) {}
 
 window.__arc = ctx;   // 테스트·디버깅용

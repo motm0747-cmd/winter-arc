@@ -84,7 +84,12 @@ async function scan(page, where) {
   assert.ok(!m, `${where}: 화면에 '${m && m[0]}' — …${m ? txt.slice(Math.max(0, m.index - 60), m.index + 40).replace(/\n/g, ' ') : ''}…`);
 }
 async function shot(page, name) { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: false }); }
-const tab = (page, v) => page.click(`.tabbar [data-v="${v}"]`);
+const SUB = { today: 'today', week: 'today', money: 'life', mind: 'life' };
+async function tab(page, v) {
+  if (!SUB[v]) return page.click(`.tabbar [data-v="${v}"]`);
+  await page.click(`.tabbar [data-v="${SUB[v]}"]`);
+  await page.click(`.subtabs [data-v="${v}"]`);
+}
 async function closeSheet(page) { if (await page.$('#sheet-root.on')) { await page.click('.sheet-back', { position: { x: 10, y: 10 } }); } }
 
 const browser = await chromium.launch();
@@ -574,6 +579,61 @@ await step('서버 AI 함수 이름이 달라도 찾아서 부른다 (ai-flow-ai
   assert.equal(r.t1, '안녕하세요 보스'); assert.equal(r.t2, '안녕하세요 보스');
   assert.deepEqual(r.called.slice(0, 2), ['ai-flow-ai', 'ai-flow-ai']);   // 설정값을 먼저, 성공한 이름은 기억
   assert.match(r.err, /찾지 못했어요.*qttsgvmmomjdjqhmlead/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step('AI 응답이 멈추면 시간 제한으로 끝낸다 · 무료 한도 안내', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T09:00:00', state: richState() });
+  const r = await page.evaluate(async () => {
+    const S = window.Sync; S.session = { user: {} }; S.aiTimeoutMs = 300;
+    S.client = { functions: { invoke: () => new Promise(() => {}) } };
+    let a = ''; try { await S.callAI('x'); } catch (e) { a = e.message; }
+    S.client.functions.invoke = async () => ({ error: { message: 'x', context: { json: async () => ({ error: 'RESOURCE_EXHAUSTED: quota' }) } } });
+    let b = ''; try { await S.callAI('x'); } catch (e) { b = e.message; }
+    return { a, b };
+  });
+  assert.match(r.a, /30초/); assert.match(r.b, /무료 사용량/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+await step('탭 5개 · 어디서든 FRIDAY → 식사 기록 · 이상한 답 표시 → 나에서 모아 보기', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T13:00:00', state: richState() });
+  assert.equal(await page.locator('.tabbar button').count(), 5);
+  await page.evaluate(stubAI);
+  await page.evaluate(() => {
+    const prev = window.Sync.callAI;
+    window.Sync.callAI = async (p) => {
+      if (!/종합 비서/.test(p)) return prev(p);
+      window.__prompts.push(p);
+      if (/보스: 깨진/.test(p)) return '여기요\n```json\n{"meal":{"items":[]}}\n```';
+      if (/보스: 점심/.test(p)) return '기록할게요.\n```json\n{"meal":{"slot":"점심","kind":"normal","items":[{"name":"제육덮밥","p":30,"kcal":800}],"note":"1인분"}}\n```';
+      return '보스, 오늘은 등·팔 날이에요. 무엇을 도와드릴까요?';
+    };
+  });
+  await tab(page, 'money');
+  await page.click('.fri-btn');
+  await page.waitForSelector('.msg.fri:not(.typing)');
+  await page.fill('#chat-text', '점심 제육덮밥 먹었어');
+  await page.click('[data-send]');
+  await page.waitForSelector('.prop [data-apply]');
+  await shot(page, '22-friday-hub');
+  await page.locator('.prop [data-apply]').last().click();
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem('arc_v1')).days['2027-01-12'].meals || []).some((m) => m.items.includes('제육덮밥')));
+  await page.fill('#chat-text', '깨진 답 줘');
+  await page.click('[data-send]');
+  await page.waitForFunction(() => document.querySelectorAll('.msg.fri:not(.typing)').length >= 3);
+  await page.locator('[data-flag]').first().click();
+  const fb = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_ai_feedback')));
+  assert.ok(fb.some((f) => f.kind === 'format') && fb.some((f) => f.kind === 'bad'), JSON.stringify(fb));
+  const pr = await page.evaluate(() => window.__prompts.filter((p) => /종합 비서/.test(p))[0]);
+  assert.ok(pr.length <= 12000); assert.match(pr, /── 식단 ──/); assert.doesNotMatch(pr, /undefined|NaN/);
+  await closeSheet(page);
+  await tab(page, 'me');
+  assert.match(await page.locator('#view').innerText(), /이상한 답 모음 2개/);
+  assert.match(await page.locator('#view').innerText(), /앱 버전/);
+  await scan(page, '나 FRIDAY 카드');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
