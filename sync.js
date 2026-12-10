@@ -702,7 +702,7 @@
         if (res.error) return self._fnError(res, '서버 AI 호출 실패').catch(function (e) {
           // 함수가 프로젝트에 배포되지 않았을 때 Supabase 가 주는 404 문구
           if (/Requested function was not found|NOT_FOUND|404/i.test(String(e && e.message))) {
-            throw new Error('서버 AI 함수(ai)가 아직 배포되지 않았어요. README 「AI 켜기」 순서대로 배포하면 바로 돼요');
+            throw new Error('서버 AI 함수(ai)를 찾지 못했어요 — 연결된 프로젝트: ' + String(self.cfg && self.cfg.url || '?').replace(/^https:\/\//, '').split('.')[0]);
           }
           throw e;
         });
