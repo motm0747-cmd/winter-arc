@@ -695,20 +695,35 @@
      * 로그인한 사용자만 호출 가능(JWT는 supabase-js가 자동 첨부).
      * 서버에 저장된 키를 쓰므로 브라우저에 키가 노출되지 않고, 모든 기기 공용. */
     aiReady: function () { return !!(this.client && this.session); },
+    /* 함수 이름(slug) — 대시보드에서 'ai'로 보여도 실제 주소는 다를 수 있다
+       (예: …/functions/v1/ai-flow-ai). config.js 의 aiFunction 을 먼저, 없으면 흔한 이름을 차례로. */
+    aiNames: function () {
+      var c = window.ARC_CONFIG || {};
+      var list = [this._aiOk, c.aiFunction, 'ai', 'ai-flow-ai'].filter(Boolean);
+      return list.filter(function (x, i) { return list.indexOf(x) === i; });
+    },
     callAI: function (prompt) {
       if (!this.client || !this.session) return Promise.reject(new Error('로그인이 필요해요'));
-      var self = this;
-      return this.client.functions.invoke('ai', { body: { prompt: prompt } }).then(function (res) {
-        if (res.error) return self._fnError(res, '서버 AI 호출 실패').catch(function (e) {
-          // 함수가 프로젝트에 배포되지 않았을 때 Supabase 가 주는 404 문구
-          if (/Requested function was not found|NOT_FOUND|404/i.test(String(e && e.message))) {
-            throw new Error('서버 AI 함수(ai)를 찾지 못했어요 — 연결된 프로젝트: ' + String(self.cfg && self.cfg.url || '?').replace(/^https:\/\//, '').split('.')[0]);
+      var self = this, names = this.aiNames();
+      var notFound = function (e) { return /Requested function was not found|NOT_FOUND/i.test(String(e && e.message)); };
+      var tryAt = function (i) {
+        var name = names[i];
+        return self.client.functions.invoke(name, { body: { prompt: prompt } }).then(function (res) {
+          if (res.error) {
+            return self._fnError(res, '서버 AI 호출 실패').catch(function (e) {
+              if (notFound(e)) {
+                if (i + 1 < names.length) return tryAt(i + 1);
+                throw new Error('서버 AI 함수를 찾지 못했어요 (' + names.join(', ') + ') — 연결된 프로젝트: ' + String(self.cfg && self.cfg.url || '?').replace(/^https:\/\//, '').split('.')[0]);
+              }
+              throw e;
+            });
           }
-          throw e;
+          self._aiOk = name;
+          if (res.data && res.data.error) throw new Error(res.data.error);
+          return (res.data && res.data.text) || '';
         });
-        if (res.data && res.data.error) throw new Error(res.data.error);
-        return (res.data && res.data.text) || '';
-      });
+      };
+      return tryAt(0);
     },
 
     /* supabase-js 는 Edge Function 이 4xx/5xx 를 주면 'non-2xx status code' 라는

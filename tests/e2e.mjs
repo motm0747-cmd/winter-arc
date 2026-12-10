@@ -557,6 +557,27 @@ await step('마음: 체크인 흐름 · 자가점검(9번 → 안전 카드) · 
   await ctx.close();
 });
 
+await step('서버 AI 함수 이름이 달라도 찾아서 부른다 (ai-flow-ai)', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T09:00:00', state: richState() });
+  const r = await page.evaluate(async () => {
+    const S = window.Sync, called = [];
+    S.session = { user: { email: 'x' } };
+    const nf = { error: { message: 'Edge Function returned a non-2xx status code', context: { json: async () => ({ code: 'NOT_FOUND', message: 'Requested function was not found' }) } } };
+    S.client = { functions: { invoke: async (n) => { called.push(n); return n === 'ai-flow-ai' ? { data: { text: '안녕하세요 보스' } } : nf; } } };
+    const t1 = await S.callAI('hi');
+    const t2 = await S.callAI('hi');
+    S._aiOk = null; window.ARC_CONFIG.aiFunction = 'nope';
+    S.client.functions.invoke = async (n) => { called.push(n); return nf; };
+    let err = ''; try { await S.callAI('hi'); } catch (e) { err = e.message; }
+    return { t1, t2, called, err };
+  });
+  assert.equal(r.t1, '안녕하세요 보스'); assert.equal(r.t2, '안녕하세요 보스');
+  assert.deepEqual(r.called.slice(0, 2), ['ai-flow-ai', 'ai-flow-ai']);   // 설정값을 먼저, 성공한 이름은 기억
+  assert.match(r.err, /찾지 못했어요.*qttsgvmmomjdjqhmlead/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 await browser.close();
 console.log(failures ? `\n✗ ${failures}개 실패` : `\n✓ 전부 통과 (${results.length})`);
 process.exit(failures ? 1 : 0);

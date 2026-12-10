@@ -11,5 +11,6 @@
 window.ARC_CONFIG = {
   supabaseUrl: 'https://qttsgvmmomjdjqhmlead.supabase.co',
   supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InF0dHNndm1tb21qZGpxaG1sZWFkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODg2NzUxNTUsImV4cCI6MjEwNDI1MTE1NX0.3iX10MrSbJbPIiNUN5SJQW0zxsPwt9RnXPLCsu3moA0',
-  allowCustomProject: false
+  allowCustomProject: false,
+  aiFunction: 'ai-flow-ai'               // 서버 AI 함수의 실제 주소 끝부분 (…/functions/v1/ai-flow-ai)
 };
