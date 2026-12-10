@@ -3,7 +3,7 @@
  * 앱 껍데기는 캐시해서 오프라인에도 뜨게 하고, Supabase 호출은 절대 캐시하지 않는다.
  * 파일을 바꾸면 CACHE 버전을 올린다 — 이전 캐시는 자동으로 지워진다.
  * ═══════════════════════════════════════════════════════════════════════ */
-const CACHE = 'winter-arc-v5';
+const CACHE = 'winter-arc-v6';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './config.js', './sync.js', './vendor/supabase.js',
   './css/app.css',
@@ -37,7 +37,9 @@ function netFirst(req) {
     const finish = (r) => { if (!done && r) { done = true; resolve(r); } };
     const fromCache = () => caches.match(req, { ignoreSearch: true }).then((m) => m || caches.match('./index.html'));
     const timer = setTimeout(() => fromCache().then(finish), NET_WAIT);
-    fetch(req).then((r) => { clearTimeout(timer); finish(put(req, r)); })
+    // GitHub Pages 는 파일을 10분 동안 브라우저 캐시에 두라고 한다 → 새 버전이 늦게 보인다. 항상 서버에 확인.
+    const fresh = req.mode === 'navigate' ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : fetch(req, { cache: 'no-cache' });
+    fresh.then((r) => { clearTimeout(timer); finish(put(req, r)); })
       .catch(() => { clearTimeout(timer); fromCache().then((m) => finish(m || Response.error())); });
   });
 }
