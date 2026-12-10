@@ -2,7 +2,7 @@
  * Flow 데이터는 요약만 이 기기에 30분 보관한다(원본·메모는 저장하지 않음). */
 import { esc, num, fmtFull, fmtMD, isYmd, addDays } from '../core.js';
 import { ARC } from '../arc.js';
-import { moneyOf, monthPay, monthTutor, arcIncome, goalCheck, fetchFlow, summarizeFlow, moneyChatPrompt, moneyBriefPrompt, readGoal, weeklyHours, WAGE } from '../money.js';
+import { calibOf, makeCalib, moneyOf, monthPay, monthTutor, arcIncome, goalCheck, fetchFlow, summarizeFlow, moneyChatPrompt, moneyBriefPrompt, readGoal, weeklyHours, WAGE } from '../money.js';
 import { aiReady, aiBlocker, fmtSpeech } from '../friday.js';
 import { openChat, runReview } from './chat.js';
 import { openSheet, closeSheet, toast, confirmSheet, fmtN } from '../ui.js';
@@ -43,6 +43,7 @@ export function render(ctx) {
   const rows = arcIncome(state, today);
   const next = rows.map((r) => r.work).filter((w) => w.payDate >= today && w.gross > 0).sort((a, b) => (a.payDate < b.payDate ? -1 : 1))[0];
   const gc = goalCheck(state, flow, today);
+  const cb = calibOf(state);
   const ai = aiReady(state);
 
   /* ① FRIDAY 머니 브리핑 */
@@ -114,6 +115,11 @@ export function render(ctx) {
     <label class="check mt-s"><input type="checkbox" id="mo-night" ${m.nightPay ? 'checked' : ''}> 야간수당 (22~06시 50% 가산 · 5인 이상 사업장)</label>
     <label class="check mt-s"><input type="checkbox" id="mo-hol" ${m.holidayPay ? 'checked' : ''}> 주휴수당 (주 15시간 이상인 주)</label>
     <button class="btn primary block mt" data-act="mo-save">저장</button>
+    <h3 class="sec2 mt">급여명세서로 맞추기</h3>
+    <p class="tiny sub">실제로 받은 금액(실수령)을 넣으면 그 달은 그 금액으로, 다른 달 추정도 같은 비율로 맞춰요.</p>
+    ${cb ? `<div class="row between"><span class="tiny">${+cb.ym.slice(5)}월분 실수령 ${won(cb.actual)} · 보정 ×${cb.ratio}</span><button class="link tiny" data-act="mo-calib-del">보정 지우기</button></div>` : ''}
+    <div class="row gap mt-s"><select id="mo-cb-ym" aria-label="달">${rows.filter((r) => r.work.raw > 0).map((r) => `<option value="${r.work.ym}" ${cb && cb.ym === r.work.ym ? 'selected' : ''}>${+r.work.ym.slice(5)}월분</option>`).join('')}</select>
+      <input id="mo-cb-amt" type="number" inputmode="numeric" placeholder="받은 금액(원)" class="grow"><button class="btn ghost sm" data-act="mo-calib">맞추기</button></div>
     <div class="tiny mute mt-s">시급을 비우면 2026년 ${fmtN(WAGE[2026])}원 · 2027년 ${fmtN(WAGE[2027])}원(최저임금)으로 계산해요. 4대보험은 국민연금 2027년 5%, 건강보험 3.595%, 장기요양(건보료의 13.9%), 고용보험 0.9% 근로자 몫이에요.</div>
   </details></section>`;
 
@@ -191,6 +197,15 @@ export const actions = {
     runReview(ctx, `money:${ctx.today}`, '', moneyBriefPrompt(ctx.state, flow, ctx.today), () => { if (ctx.tab === 'money') ctx.render(); });
   },
   'mo-flow': (ctx) => refreshFlow(ctx, true),
+  'mo-calib': (ctx) => {
+    const ym = document.getElementById('mo-cb-ym')?.value, amt = document.getElementById('mo-cb-amt')?.value;
+    if (!ym) { toast('근무 기록이 있는 달이 없어요'); return; }
+    const r = makeCalib(ctx.state, ym, amt, ctx.today);
+    if (r.error) { toast(r.error, 4200); return; }
+    ctx.state.money = { ...(ctx.state.money || {}), calib: r.calib };
+    ctx.save(); ctx.render(); toast(`맞췄어요 — 추정 ${won(r.calib.est)} → 실제 ${won(r.calib.actual)} (×${r.calib.ratio})`, 4200);
+  },
+  'mo-calib-del': (ctx) => { const m = { ...(ctx.state.money || {}) }; delete m.calib; ctx.state.money = m; ctx.save(); ctx.render(); toast('보정을 지웠어요'); },
   'mo-goal-edit': (ctx) => openGoalEdit(ctx),
   'mo-save': (ctx) => {
     const g = (id) => document.getElementById(id);

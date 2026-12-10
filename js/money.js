@@ -26,6 +26,22 @@ export const RATES = {
 };
 export const TAX_FREE_UNDER = 1060000;
 
+/* 급여명세서 보정 {ym, actual, ratio} — 비율은 0.6~1.4 로 제한 */
+export function calibOf(state) {
+  const c = state.money && state.money.calib;
+  if (!c || !/^\d{4}-\d{2}$/.test(c.ym) || !(num(c.actual) > 0) || !(num(c.ratio) > 0)) return null;
+  return { ym: c.ym, actual: Math.round(num(c.actual)), ratio: Math.min(1.4, Math.max(0.6, num(c.ratio))) };
+}
+export function makeCalib(state, ym, actual, today) {
+  const a = Math.round(num(actual, 0));
+  if (!(a >= 10000 && a <= 10000000)) return { error: '받은 금액을 확인해 주세요 (1만~1,000만 원)' };
+  const est = monthPay(state, ym, today, { raw: true });
+  if (!(est.raw > 0)) return { error: '그 달의 근무 기록이 없어 비교할 수 없어요' };
+  const r = a / est.raw;
+  if (r < 0.6 || r > 1.4) return { error: `추정(${est.raw.toLocaleString('ko-KR')}원)과 차이가 너무 커요. 시급·4대보험 시작일·근무 기록을 먼저 확인해 주세요`, est: est.raw };
+  return { calib: { ym, actual: a, ratio: Math.round(r * 1000) / 1000, est: est.raw, at: new Date().toISOString() } };
+}
+
 export function moneyOf(state) {
   const m = state.money || {};
   return {
@@ -89,7 +105,7 @@ export function weeklyHours(state, today, kind) {
 }
 
 /* 한 달 근무 → 세전·공제·실수령 (일정에 없는 앞날은 주당 평균으로 추정) */
-export function monthPay(state, ym, today) {
+export function monthPay(state, ym, today, opts = {}) {
   const m = moneyOf(state);
   const known = addDays(today, SYNC_DAYS - 1);
   const first = `${ym}-01`, last = monthEnd(ym);
@@ -141,10 +157,18 @@ export function monthPay(state, ym, today) {
   }
   if (gross >= TAX_FREE_UNDER) notes.push('월 106만 원을 넘으면 소득세가 조금 생길 수 있어요 (간이세액표 확인).');
   const dedSum = ded.pension + ded.health + ded.ltc + ded.employ + ded.tax;
+  // 급여명세서 보정 — 실제로 받은 달은 그 금액 그대로, 다른 달은 같은 비율로
+  const raw = gross - dedSum, cb = opts.raw ? null : calibOf(state);
+  let net = raw, calibrated = false;
+  if (cb && raw > 0) {
+    if (cb.ym === ym) { net = cb.actual; calibrated = 'actual'; }
+    else { net = Math.round((raw * cb.ratio) / 10) * 10; calibrated = 'ratio'; notes.push(`${+cb.ym.slice(5)}월 급여명세서 기준으로 ×${cb.ratio} 보정했어요.`); }
+  }
   return {
     ym, payDate: payDateOf(ym, m), shifts: shifts.length,
     hours: Math.round(hours * 10) / 10, estHours: estH, base, night, estPay, holiday, holidayWeeks,
-    gross, ded, dedSum, net: gross - dedSum, insured: !!insured, notes, estimated: estPay > 0 || holidayWeeks.some((w) => w.est)
+    gross, ded, dedSum, raw, net, calibrated, insured: !!insured, notes,
+    estimated: calibrated !== 'actual' && (estPay > 0 || holidayWeeks.some((w) => w.est))
   };
 }
 

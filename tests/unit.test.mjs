@@ -698,3 +698,54 @@ test('마음: 작은 행동 제안 정리', () => {
   assert.equal(n.mindActions.length, 1); assert.equal(n.mindTests.length, 0);
   assert.equal(normalize({ mindTests: [{ date: 'bad', kind: 'phq9', score: 1 }, { date: '2027-01-01', kind: 'x', score: 1 }, { date: '2027-01-01', kind: 'gad7', score: 3 }] }).mindTests.length, 1);
 });
+
+/* ── 알림 문구 · 급여명세서 보정 ── */
+import { buildPushPlan, eveningAt, refreshPushPlan, pushOf } from '../js/push.js';
+import { calibOf, makeCalib } from '../js/money.js';
+
+test('알림: 7일치 문구 · 근무 늦게 끝나면 저녁 알림 미루기 · 민감한 내용 없음', () => {
+  const s = person();
+  assert.equal(refreshPushPlan(s, '2027-01-12'), false);           // 알림 꺼져 있으면 아무것도 안 함
+  s.settings.push = { on: true, evening: '21:30' };
+  ensureWeek(s, weekStart('2027-01-12'));
+  s.shifts.push({ id: 'a', date: '2027-01-13', kind: 'work', start: '18:00', end: '23:00' });
+  s.shifts.push({ id: 'b', date: '2027-01-14', kind: 'work', start: '22:00', end: '02:00' });
+  ci(s, '2027-01-12', 1, 1, 5, '비밀일기');
+  const p = buildPushPlan(s, '2027-01-12');
+  assert.equal(Object.keys(p).length, 7);
+  assert.equal(p['2027-01-12'].eveningAt, '21:30');
+  assert.equal(p['2027-01-13'].eveningAt, '23:30');
+  assert.equal(p['2027-01-14'].eveningAt, '23:30');                 // 자정 넘는 근무도 23:30 까지만
+  assert.match(p['2027-01-13'].morning.body, /근무 18:00/);
+  assert.match(p['2027-01-12'].morning.title, /D-/);
+  assert.ok(p['2027-01-12'].protein > 100);
+  assert.doesNotMatch(JSON.stringify(p), /비밀일기|기분|PHQ|undefined|NaN/);
+  assert.equal(eveningAt(s, '2027-01-12', '20:00'), '20:00');
+  assert.equal(refreshPushPlan(s, '2027-01-12'), true);
+  assert.equal(refreshPushPlan(s, '2027-01-12'), false);            // 같으면 저장 안 함
+  assert.equal(Object.keys(buildPushPlan(s, '2027-02-27')).length, 3);   // Arc 끝나면 멈춤
+  assert.equal(pushOf(person()).on, false);
+});
+
+test('급여명세서 보정: 받은 달은 실제 금액, 다른 달은 같은 비율', () => {
+  const s = person();
+  for (let d = '2027-01-04'; d <= '2027-01-29'; d = addDays(d, 1)) {
+    if ([1, 3, 5].includes(new Date(d + 'T12:00:00').getDay())) s.shifts.push({ id: d, date: d, kind: 'work', start: '18:00', end: '23:00' });
+  }
+  s.money = { weeklyWork: 13.5 };
+  const before = monthPay(s, '2027-01', '2027-02-15');
+  assert.equal(before.calibrated, false);
+  assert.ok(makeCalib(s, '2027-01', 5000, '2027-02-15').error);
+  assert.ok(makeCalib(s, '2027-01', before.raw * 2, '2027-02-15').error);
+  assert.ok(makeCalib(s, '2026-11', 300000, '2027-02-15').error);
+  const r = makeCalib(s, '2027-01', Math.round(before.raw * 0.95), '2027-02-15');
+  s.money.calib = r.calib;
+  assert.equal(calibOf(s).ratio, 0.95);
+  const jan = monthPay(s, '2027-01', '2027-02-15');
+  assert.equal(jan.net, Math.round(before.raw * 0.95)); assert.equal(jan.calibrated, 'actual'); assert.equal(jan.estimated, false);
+  const feb = monthPay(s, '2027-02', '2027-01-10');
+  assert.equal(feb.calibrated, 'ratio'); assert.equal(feb.net, Math.round(feb.raw * 0.95 / 10) * 10);
+  assert.ok(feb.notes.some((n) => /보정/.test(n)));
+  s.money.calib = { ym: '2027-01', actual: 1, ratio: 9 };
+  assert.equal(calibOf(s).ratio, 1.4);
+});

@@ -115,7 +115,8 @@ export function defaultState() {
     money: {},                            // 급여 설정·저축 목표 (money.js moneyOf 가 기본값을 채움)
     aiCache: {},                          // 'food:YYYY-MM-DD' 같은 키 → {text,sig,at}  — AI 검토 결과
     mindTests: [],                        // 2주 자가점검 {id,date,kind:'phq9'|'gad7',items:[0-3],score,at}
-    mindActions: []                       // FRIDAY와 정한 작은 행동 {id,date,text,min,kind,why,done,at}
+    mindActions: [],                      // FRIDAY와 정한 작은 행동 {id,date,text,min,kind,why,done,at}
+    pushPlan: {}                          // 알림 문구 7일치 (push.js) — 서버 arc-push 가 읽어서 보낸다
   };
 }
 
@@ -138,6 +139,7 @@ export function normalize(raw) {
   out.nutriPlans = arr(s.nutriPlans).filter((p) => p && isYmd(p.from) && isYmd(p.to) && num(p.kcal) > 0).map((p) => (p.id ? p : { ...p, id: uid() }));
   out.money = obj(s.money);
   out.aiCache = obj(s.aiCache);
+  out.pushPlan = obj(s.pushPlan);
   out.mindTests = arr(s.mindTests).filter((t) => t && isYmd(t.date) && (t.kind === 'phq9' || t.kind === 'gad7') && Number.isFinite(+t.score)).map((t) => (t.id ? t : { ...t, id: uid() }));
   out.mindActions = arr(s.mindActions).filter((a) => a && isYmd(a.date) && typeof a.text === 'string' && a.text).map((a) => (a.id ? a : { ...a, id: uid() }));
   if (!Array.isArray(out.settings.icsHidden)) out.settings.icsHidden = [];

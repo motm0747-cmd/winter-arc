@@ -8,6 +8,7 @@ import { phaseOf } from '../arc.js';
 import { openSheet, closeSheet, toast, confirmSheet, val, fmtN } from '../ui.js';
 import { feedbackList, feedbackText, clearFeedback } from '../feedback.js';
 import { VERSION } from '../version.js';
+import { pushOf, buildPushPlan } from '../push.js';
 
 /* 링크는 앞부분만 보여 준다 (화면 캡처로 새지 않게) */
 const maskUrl = (u) => { try { const x = new URL(String(u).replace(/^webcal/i, 'https')); return `${x.host}/…${x.pathname.slice(-4)}`; } catch (e) { return '링크'; } };
@@ -126,7 +127,25 @@ export function render(ctx) {
     <div class="row between mt-s"><span class="tiny mute">앱 버전 <b>${esc(VERSION)}</b></span><button class="link tiny" data-act="m-update">업데이트 확인</button></div>
   </section>`;
 
-  return profile + inbody + acct + fridayCard + (ctx.pushCard ? ctx.pushCard(ctx) : '') + cal + foodsCard + data;
+  const ps = pushOf(state), pst = ctx.pushStatus || {};
+  const sy2 = globalThis.Sync;
+  const times = (sel) => Array.from({ length: 36 }, (_, i) => { const m = 360 + i * 30; const t = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; return `<option ${t === sel ? 'selected' : ''}>${t}</option>`; }).join('');
+  const standalone = sy2 && sy2.isStandalone ? sy2.isStandalone() : false;
+  const pushCard = `<section class="card"><h2 class="sec">알림</h2>
+    <p class="tiny sub">아침엔 오늘 할 일(운동·단백질·근무), 저녁엔 체크인 알림. 근무가 늦게 끝나는 날은 저녁 알림을 근무 끝 30분 뒤로 미뤄요. 이틀 넘게 기록이 없으면 "다시 시작" 알림을 보내요.</p>
+    ${!standalone ? '<div class="note warn">아이폰은 Safari 공유 → 「홈 화면에 추가」로 설치한 앱에서만 알림을 받을 수 있어요 (iOS 16.4 이상).</div>' : ''}
+    <div class="row between mt-s"><b>${ps.on ? (pst.subscribed === false ? '켜짐 · 이 기기는 아직 등록 안 됨' : '켜짐') : '꺼짐'}</b>
+      <button class="btn ${ps.on ? 'ghost' : 'primary'} sm" data-act="m-push-toggle" ${pst.busy ? 'disabled' : ''}>${pst.busy ? '처리 중…' : ps.on ? '끄기' : '알림 켜기'}</button></div>
+    <div class="grid2 mt-s">
+      <label class="check"><input type="checkbox" data-act-change="m-push-opt" data-k="morningOn" ${ps.morningOn ? 'checked' : ''}> 아침 브리핑</label>
+      <select data-act-change="m-push-opt" data-k="morning" aria-label="아침 알림 시각">${times(ps.morning)}</select>
+      <label class="check"><input type="checkbox" data-act-change="m-push-opt" data-k="eveningOn" ${ps.eveningOn ? 'checked' : ''}> 저녁 체크인</label>
+      <select data-act-change="m-push-opt" data-k="evening" aria-label="저녁 알림 시각">${times(ps.evening)}</select>
+    </div>
+    ${ps.on ? `<div class="row gap mt-s"><button class="btn ghost sm grow" data-act="m-push-test">테스트 알림</button><button class="btn ghost sm grow" data-act="m-push-check">알림 점검</button></div>` : ''}
+    ${pst.msg ? `<div class="tiny ${pst.err ? 'warn-t' : 'sub'} mt-s">${esc(pst.msg)}</div>` : ''}
+  </section>`;
+  return profile + inbody + acct + fridayCard + pushCard + cal + foodsCard + data;
 }
 
 export function openInbody(ctx, after) {
@@ -158,6 +177,49 @@ export function openInbody(ctx, after) {
 const words = (s) => s.split(/[,，]/).map((x) => x.trim()).filter(Boolean).slice(0, 12);
 
 export const actions = {
+  'm-push-toggle': async (ctx) => {
+    const sy = globalThis.Sync, st = ctx.state;
+    const ps = pushOf(st);
+    ctx.pushStatus = { busy: true }; ctx.render();
+    try {
+      if (ps.on) {
+        await sy.disablePush();
+        st.settings.push = { ...ps, on: false }; ctx.pushStatus = { msg: '알림을 껐어요.' };
+      } else {
+        await sy.enablePush();
+        st.settings.push = { ...ps, on: true };
+        st.pushPlan = buildPushPlan(st, ctx.today);
+        ctx.pushStatus = { msg: '알림을 켰어요. 「테스트 알림」으로 확인해 보세요.' };
+      }
+      ctx.save();
+    } catch (e) { ctx.pushStatus = { err: true, msg: e.message || String(e) }; }
+    ctx.render();
+  },
+  'm-push-opt': (ctx, el) => {
+    const k = el.dataset.k, ps = pushOf(ctx.state);
+    ctx.state.settings.push = { ...ps, [k]: el.type === 'checkbox' ? el.checked : el.value };
+    ctx.save(); ctx.render();
+  },
+  'm-push-test': async (ctx) => {
+    ctx.pushStatus = { msg: '보내는 중…' }; ctx.render();
+    try {
+      const r = await globalThis.Sync.callPush('test');
+      ctx.pushStatus = r.ok ? { msg: `보냈어요 (${r.sent}/${r.tried}대). 몇 초 안에 와야 해요.` } : { err: true, msg: r.error || '보내지 못했어요' };
+    } catch (e) { ctx.pushStatus = { err: true, msg: e.message || String(e) }; }
+    ctx.render();
+  },
+  'm-push-check': async (ctx) => {
+    const sy = globalThis.Sync, lines = [];
+    const sub = await sy.pushSubscribed();
+    lines.push(`권한 ${typeof Notification !== 'undefined' ? Notification.permission : '없음'}`, `이 기기 구독 ${sub ? '있음' : '없음'}`);
+    try {
+      const r = await sy.callPush('status');
+      const same = r.vapidPublic && r.vapidPublic === (window.ARC_CONFIG || {}).vapidPublic;
+      lines.push(`서버 키 ${r.vapidReady ? (same ? '정상' : '앱과 다른 키!') : '없음 — ' + (r.vapidError || '')}`, `등록 기기 ${r.devices}대`, `자동 발송 ${r.cronReady ? '준비됨' : 'ARC_CRON_SECRET 없음'}`);
+      ctx.pushStatus = { subscribed: sub, err: !(r.vapidReady && same && r.devices && r.cronReady && sub), msg: lines.join(' · ') };
+    } catch (e) { ctx.pushStatus = { subscribed: sub, err: true, msg: lines.concat(e.message || String(e)).join(' · ') }; }
+    ctx.render();
+  },
   'm-fb-copy': async () => {
     const t = feedbackText();
     try { await navigator.clipboard.writeText(t); toast('복사했어요. 개발 대화에 붙여 넣어 주세요.'); }

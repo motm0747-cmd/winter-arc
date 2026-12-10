@@ -638,6 +638,40 @@ await step('탭 5개 · 어디서든 FRIDAY → 식사 기록 · 이상한 답 �
   await ctx.close();
 });
 
+await step('알림 켜기 → 7일치 문구 · 테스트 · 점검 · 급여명세서 보정', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-12T10:00:00', state: richState() });
+  await page.evaluate(() => {
+    const S = window.Sync; let on = false;
+    S.isStandalone = () => true; S.pushSubscribed = async () => on;
+    S.enablePush = async () => { on = true; return true; }; S.disablePush = async () => { on = false; };
+    S.callPush = async (a) => (a === 'test' ? { ok: true, sent: 1, tried: 1 } : { vapidReady: true, vapidPublic: window.ARC_CONFIG.vapidPublic, devices: 1, cronReady: true });
+  });
+  await tab(page, 'me');
+  await page.click('[data-act="m-push-toggle"]');
+  await page.waitForFunction(() => { const s = JSON.parse(localStorage.getItem('arc_v1')); return s.settings.push && s.settings.push.on && Object.keys(s.pushPlan).length === 7; });
+  await page.locator('select[data-k="evening"]').selectOption('22:00');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).pushPlan['2027-01-12'].eveningAt >= '22:00');
+  await page.click('[data-act="m-push-test"]');
+  await page.waitForFunction(() => /보냈어요/.test(document.querySelector('#view').innerText));
+  await page.click('[data-act="m-push-check"]');
+  await page.waitForFunction(() => /서버 키 정상/.test(document.querySelector('#view').innerText));
+  await shot(page, '23-push');
+  await page.click('[data-act="m-push-toggle"]');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).settings.push.on === false);
+  // 급여명세서 보정
+  await tab(page, 'money');
+  await page.locator('details summary').last().click();
+  const opts = await page.locator('#mo-cb-ym option').count();
+  if (opts) {
+    await page.fill('#mo-cb-amt', '1');
+    await page.click('[data-act="mo-calib"]');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')).money.calib), undefined);
+  }
+  await scan(page, '알림·보정');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 await browser.close();
 console.log(failures ? `\n✗ ${failures}개 실패` : `\n✓ 전부 통과 (${results.length})`);
 process.exit(failures ? 1 : 0);

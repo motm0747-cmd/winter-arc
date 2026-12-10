@@ -43,7 +43,7 @@
   // id 를 가진 레코드 배열들
   var ID_LISTS = ['inbody', 'weights', 'workouts', 'shifts', 'resets', 'nutriPlans', 'chat', 'mindTests', 'mindActions'];
   // 날짜 키로 찾는 맵들 — 날짜마다 따로 3-way 판정한다
-  var KEY_MAPS = ['weeks', 'days', 'settings', 'profile', 'money', 'aiCache'];
+  var KEY_MAPS = ['weeks', 'days', 'settings', 'profile', 'money', 'aiCache', 'pushPlan'];
   // 기기마다 따로 만드는 캐시(AI 브리핑 문장) — 충돌로 치지 않는다
   var CACHE_KEYS = ['friday'];
   var SET_LISTS = [];
@@ -697,6 +697,74 @@
     aiReady: function () { return !!(this.client && this.session); },
     /* 함수 이름(slug) — 대시보드에서 'ai'로 보여도 실제 주소는 다를 수 있다
        (예: …/functions/v1/ai-flow-ai). config.js 의 aiFunction 을 먼저, 없으면 흔한 이름을 차례로. */
+    /* ─────────── 알림 (웹 푸시 · arc_push / arc-push 함수) ─────────── */
+    pushSupported: function () {
+      return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+    },
+    // iOS 는 홈 화면에 추가한 앱에서만 웹 푸시가 된다 (16.4 이상)
+    isStandalone: function () {
+      return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    },
+    pushSubscribed: function () {
+      if (!this.pushSupported()) return Promise.resolve(false);
+      return navigator.serviceWorker.ready
+        .then(function (reg) { return reg.pushManager.getSubscription(); })
+        .then(function (s) { return !!s; }).catch(function () { return false; });
+    },
+    enablePush: function () {
+      var self = this, key = (window.ARC_CONFIG || {}).vapidPublic;
+      if (!this.client || !this.session) return Promise.reject(new Error('로그인이 필요해요'));
+      if (!this.pushSupported()) return Promise.reject(new Error(this.isStandalone() ? '이 기기는 웹 푸시를 지원하지 않아요 (iOS 16.4 이상 필요)' : '아이폰은 Safari 공유 → 「홈 화면에 추가」한 앱에서만 알림을 받을 수 있어요'));
+      if (!key) return Promise.reject(new Error('config.js 에 vapidPublic 이 없어요'));
+      var pad = '='.repeat((4 - key.length % 4) % 4), raw = atob((key + pad).replace(/-/g, '+').replace(/_/g, '/'));
+      var appKey = new Uint8Array(raw.length); for (var i = 0; i < raw.length; i++) appKey[i] = raw.charCodeAt(i);
+      return Notification.requestPermission().then(function (perm) {
+        if (perm !== 'granted') throw new Error('알림 권한이 꺼져 있어요. 아이폰 설정 → 알림 → Winter Arc 에서 허용해 주세요');
+        return navigator.serviceWorker.ready;
+      }).then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (ex) {
+          return ex || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appKey });
+        });
+      }).then(function (sub) {
+        return self.client.from('arc_push').upsert(
+          { user_id: self.session.user.id, endpoint: sub.endpoint, subscription: sub.toJSON() },
+          { onConflict: 'user_id,endpoint' }
+        ).then(function (res) { if (res.error) throw new Error(/relation|does not exist/i.test(res.error.message) ? '서버에 알림 테이블이 없어요 — supabase/push.sql 을 실행해 주세요' : res.error.message); return true; });
+      });
+    },
+    disablePush: function () {
+      var self = this;
+      if (!this.pushSupported()) return Promise.resolve();
+      return navigator.serviceWorker.ready.then(function (reg) {
+        return reg.pushManager.getSubscription().then(function (sub) {
+          if (!sub) return;
+          var ep = sub.endpoint;
+          return sub.unsubscribe().then(function () {
+            if (self.client && self.session) return self.client.from('arc_push').delete().eq('user_id', self.session.user.id).eq('endpoint', ep);
+          });
+        });
+      });
+    },
+    // 알림 점검(status) · 테스트 발송(test)
+    callPush: function (action) {
+      if (!this.client || !this.session) return Promise.reject(new Error('로그인이 필요해요'));
+      var self = this, c = window.ARC_CONFIG || {};
+      var names = [c.pushFunction, 'arc-push'].filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; });
+      var tryAt = function (i) {
+        return self.client.functions.invoke(names[i], { body: { action: action } }).then(function (res) {
+          if (res.error) return self._fnError(res, '알림 서버 호출 실패').catch(function (e) {
+            if (/Requested function was not found|NOT_FOUND/i.test(String(e && e.message))) {
+              if (i + 1 < names.length) return tryAt(i + 1);
+              throw new Error('알림 함수(arc-push)를 찾지 못했어요. 배포한 함수 주소 끝이 다르면 config.js 의 pushFunction 에 넣어 주세요');
+            }
+            throw e;
+          });
+          return res.data || {};
+        });
+      };
+      return tryAt(0);
+    },
+
     aiNames: function () {
       var c = window.ARC_CONFIG || {};
       var list = [this._aiOk, c.aiFunction, 'ai', 'ai-flow-ai'].filter(Boolean);

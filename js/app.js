@@ -3,6 +3,7 @@
  * 화면 전환, 클릭 위임, 캘린더·AI 불러오기, 동기화 연결.
  * ═══════════════════════════════════════════════════════════════════════ */
 import { loadState, saveState, normalize, today as todayOf, hourNow, addDays, weekStart, KEY } from './core.js';
+import { refreshPushPlan } from './push.js';
 import { VERSION } from './version.js';
 import { ensureWeek, planWeek } from './plan.js';
 import { calendarsOf, expandAll, syncShifts } from './calendars.js';
@@ -73,6 +74,7 @@ function render() {
       const fresh = !ctx.state.weeks[ws];
       ensureWeek(ctx.state, ws);
       if (fresh) ctx.save();            // 새 주의 계획은 만들자마자 저장 (다른 기기와 같은 계획을 보게)
+      if (refreshPushPlan(ctx.state, ctx.today)) ctx.save();   // 알림 문구 7일치 (알림을 켰을 때만)
     }
     const g = GROUPS[groupOf(ctx.tab)];
     const sub = !onboarding && g ? `<div class="subtabs" role="tablist">${g.map((t) => `<button role="tab" data-act="tab" data-v="${t}" class="${t === ctx.tab ? 'on' : ''}" aria-selected="${t === ctx.tab}">${SUB_LABEL[t]}</button>`).join('')}</div>` : '';
