@@ -58,7 +58,7 @@ Rules calculate, FRIDAY talks and proposes. Every AI proposal comes back as JSON
    ```bash
    supabase secrets set GEMINI_API_KEY=<your Gemini API key> --project-ref <project-ref>
    ```
-   The key stays on the server; only signed-in users can call the function. Anyone who can sign up to the project can use your key, so turn off new sign‑ups (Authentication → Sign In / Providers → "Allow new users to sign up") once your account exists. If the app says "서버 AI 함수(ai)가 아직 배포되지 않았어요" ("the server AI function (ai) isn't deployed yet"), this step is missing.
+   The key stays on the server; only signed-in users can call the function. Anyone who can sign up to the project can use your key, so turn off new sign‑ups (Authentication → Sign In / Providers → "Allow new users to sign up") once your account exists. If the app says "서버 AI 함수(ai)를 찾지 못했어요" ("couldn't find the server AI function (ai)"), the function is missing from the project named in the message.
 4. **GitHub Pages**: Settings → Pages → Deploy from branch → `main` / root.
 5. **iPhone**: open the Pages address in Safari → Share → **Add to Home Screen**. Then log in under "나 → 계정" (Me → Account) with your FRIDAY Flow account.
 6. **Calendar links (up to 10)**: in the iPhone Calendar app → Calendars → (i) next to each calendar → turn on **Public Calendar** → Share Link → add it under "나 → 캘린더 연결" (Me → Calendar) one calendar at a time.
