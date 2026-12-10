@@ -699,7 +699,13 @@
       if (!this.client || !this.session) return Promise.reject(new Error('로그인이 필요해요'));
       var self = this;
       return this.client.functions.invoke('ai', { body: { prompt: prompt } }).then(function (res) {
-        if (res.error) return self._fnError(res, '서버 AI 호출 실패');
+        if (res.error) return self._fnError(res, '서버 AI 호출 실패').catch(function (e) {
+          // 함수가 프로젝트에 배포되지 않았을 때 Supabase 가 주는 404 문구
+          if (/Requested function was not found|NOT_FOUND|404/i.test(String(e && e.message))) {
+            throw new Error('서버 AI 함수(ai)가 아직 배포되지 않았어요. README 「AI 켜기」 순서대로 배포하면 바로 돼요');
+          }
+          throw e;
+        });
         if (res.data && res.data.error) throw new Error(res.data.error);
         return (res.data && res.data.text) || '';
       });
