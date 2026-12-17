@@ -545,3 +545,13 @@ details > summary.row { display: flex; }
 .fri-btn i { width: 7px; height: 7px; border-radius: 50%; background: var(--ice); box-shadow: 0 0 8px var(--ice); }
 body.onboarding .fri-btn { display: none; }
 .chat-head [data-new] { white-space: nowrap; flex: none; }
+
+/* 요일별 루틴 */
+.wk-grid { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.wk-grid li { display: flex; align-items: center; gap: 10px; }
+.wk-grid b { width: 22px; flex: none; text-align: center; font-size: var(--t-sm); }
+.wk-grid b.we { color: var(--sub); }
+.wk-grid .chips { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.wk-grid .chip { justify-content: center; padding-left: 4px; padding-right: 4px; }
+.pin.warn { color: var(--warn); border-color: var(--warn-line); }
+.pin-btn { font-size: var(--t-xs); font-weight: 600; color: var(--ice); background: var(--ice-soft); border: 1px solid var(--ice-line); border-radius: var(--r-full); padding: 1px 8px; margin-left: 6px; cursor: pointer; vertical-align: middle; }

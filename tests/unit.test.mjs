@@ -749,3 +749,67 @@ test('급여명세서 보정: 받은 달은 실제 금액, 다른 달은 같은 
   s.money.calib = { ym: '2027-01', actual: 1, ratio: 9 };
   assert.equal(calibOf(s).ratio, 1.4);
 });
+
+/* ── 요일별 루틴 ── */
+import { setWeekly, weeklyCheck, weeklyOf, setTargets as setT } from '../js/plan.js';
+const WK = ['chest', 'back', 'legs', 'rest', 'chest', 'back', 'rest'];   // 월~일
+
+test('요일 고정: 정한 요일대로 배치, 긴 근무가 있어도 옮기지 않고 알려만 준다', () => {
+  const s = person();
+  ensureWeek(s, W1);
+  s.shifts.push({ id: 'sh1', date: '2026-12-23', start: '09:00', end: '18:00', kind: 'work' });   // 수요일 9시간
+  setWeekly(s, WK, '2026-12-20');
+  assert.deepEqual(s.profile.split, ['chest', 'back', 'legs', 'chest', 'back']);
+  assert.equal(s.profile.weeklySessions, 5);
+  const w = s.weeks[W1];
+  assert.deepEqual(activeDays(W1).map((d) => w.plan[d]), WK);
+  assert.equal(w.targets.workout.stretch, 5);
+  const chk = weeklyCheck(s, WK, '2026-12-20');
+  assert.equal(chk.ok, true);
+  assert.ok(chk.notes.some((t) => /긴 근무/.test(t) && /12\/23\(수\)/.test(t)));
+  // 새 주도 요일 표대로
+  const w2 = ensureWeek(s, addDays(W1, 7));
+  assert.deepEqual(activeDays(addDays(W1, 7)).map((d) => w2.plan[d]), WK);
+});
+
+test('요일 고정: 놓친 운동은 쉬는 날로, 목표를 낮추면 뒤쪽 요일부터 쉰다', () => {
+  const s = person();
+  ensureWeek(s, W1);
+  setWeekly(s, WK, '2026-12-20');
+  const w = s.weeks[W1];
+  planWeek(s, W1, '2026-12-22');                          // 월요일 가슴을 놓침
+  assert.equal(w.plan['2026-12-22'], 'back');
+  assert.equal(w.plan['2026-12-25'], 'chest');
+  assert.equal(w.plan['2026-12-24'], 'chest');            // 목(휴식)으로 보충 — 일요일보다 낫다
+  assert.equal(w.plan['2026-12-27'], 'rest');
+  const s2 = person();
+  ensureWeek(s2, W1);
+  setWeekly(s2, WK, '2026-12-20');
+  setT(s2, W1, 'workout', 2, 3, 'manual');
+  planWeek(s2, W1, W1);
+  assert.deepEqual(activeDays(W1).map((d) => s2.weeks[W1].plan[d]), ['chest', 'back', 'legs', 'rest', 'rest', 'rest', 'rest']);
+});
+
+test('요일 고정: 저장하면 앞으로의 직접 고정은 풀고, 끄면 자동 배치로', () => {
+  const s = person();
+  const w = ensureWeek(s, W1);
+  w.plan['2026-12-21'] = 'full'; w.manual['2026-12-21'] = true;   // 오늘 최소 버전
+  w.plan['2026-12-24'] = 'legs'; w.manual['2026-12-24'] = true;   // 앞으로의 날 직접 고정
+  setWeekly(s, WK, '2026-12-21');
+  assert.equal(w.plan['2026-12-21'], 'full');
+  assert.equal(w.manual['2026-12-24'], undefined);
+  assert.equal(w.plan['2026-12-24'], 'rest');
+  setWeekly(s, null, '2026-12-21');
+  assert.equal(weeklyOf(s), null);
+  assert.equal(activeDays(W1).filter((d) => w.plan[d] !== 'rest').length, 5);
+});
+
+test('요일 고정: 검사와 저장값 정리', () => {
+  const s = person();
+  assert.equal(weeklyCheck(s, ['chest', 'back', 'legs', 'chest', 'back', 'legs', 'chest'], W1).ok, false);
+  assert.equal(weeklyCheck(s, ['chest', 'rest', 'rest', 'rest', 'rest', 'rest', 'rest'], W1).ok, false);
+  assert.ok(weeklyCheck(s, ['legs', 'legs', 'rest', 'chest', 'back', 'rest', 'rest'], W1).notes.some((t) => /연속/.test(t)));
+  assert.equal(normalize({ profile: { weekly: ['chest', 'x', 'rest', 'rest', 'rest', 'rest', 'rest'] } }).profile.weekly, null);
+  assert.equal(normalize({ profile: { weekly: 'bad' } }).profile.weekly, null);
+  assert.deepEqual(normalize({ profile: { weekly: WK } }).profile.weekly, WK);
+});

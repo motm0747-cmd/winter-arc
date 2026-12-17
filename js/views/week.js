@@ -2,8 +2,9 @@
 import { esc, uid, addDays, weekStart, fmtFull, fmtMD, DOW_KO, spanHours, toMin } from '../core.js';
 import { ARC, weekLabel } from '../arc.js';
 import { SPLITS } from '../health.js';
+import { openWeekly } from './routine.js';
 import {
-  METRICS, ensureWeek, weekProgress, planWeek, shiftsOn, isTrain, reviewWeek, saveReview,
+  weeklyOf, dayScore, METRICS, ensureWeek, weekProgress, planWeek, shiftsOn, isTrain, reviewWeek, saveReview,
   overreach, setTargets, activeDays, EXPERIMENTS
 } from '../plan.js';
 import { reviewText, MINDSET } from '../coach.js';
@@ -41,14 +42,14 @@ export function render(ctx) {
   </section>`;
 
   const days = `<section class="card">
-    <div class="row between"><h2 class="sec">요일별 계획</h2>${!isPast ? '<button class="link" data-act="w-replan">FRIDAY 재배치</button>' : ''}</div>
+    <div class="row between"><h2 class="sec">요일별 계획 <button class="pin-btn" data-act="w-weekly">${weeklyOf(state) ? '요일 고정' : '자동 배치'}</button></h2>${!isPast ? `<button class="link" data-act="w-replan">${weeklyOf(state) ? '요일대로 되돌리기' : 'FRIDAY 재배치'}</button>` : ''}</div>
     <ul class="days">${prog.days.map((d, i) => {
       const sh = shiftsOn(state, d.date);
       const off = d.status === 'off';
       return `<li class="d-${d.status}${d.date === today ? ' is-today' : ''}">
         <button class="d-main" data-act="w-day" data-v="${d.date}" ${off ? 'disabled' : ''}>
           <span class="d-dow">${DOW_KO[i]}<small>${fmtMD(d.date)}</small></span>
-          <span class="d-plan">${off ? '<span class="mute">Arc 밖</span>' : `${esc(isTrain(d.plan) ? SPLITS[d.plan].name : '휴식')}${w.manual[d.date] ? ' <span class="pin" title="직접 고정">고정</span>' : ''}`}</span>
+          <span class="d-plan">${off ? '<span class="mute">Arc 밖</span>' : `${esc(isTrain(d.plan) ? SPLITS[d.plan].name : '휴식')}${w.manual[d.date] ? ' <span class="pin" title="직접 고정">고정</span>' : ''}${weeklyOf(state) && isTrain(d.plan) && d.date >= today && dayScore(state, d.date) <= -2.4 ? ' <span class="pin warn" title="긴 근무와 겹쳐요">근무 김</span>' : ''}`}</span>
           <span class="d-st" title="${STATUS_KO[d.status]}">${ICON[d.status]}</span>
         </button>
         ${sh.length ? `<div class="d-shifts">${sh.map((s) => `<span class="shift ${s.kind}" title="${esc(s.label || '')}">${s.src === 'ics' ? '<i class="cal-dot" aria-label="캘린더에서"></i>' : ''}${s.kind === 'tutor' ? '과외' : '근무'} ${esc(s.start)}–${esc(s.end)}<button class="x" data-act="w-shift-rm" data-v="${s.id}" aria-label="일정 지우기">✕</button></span>`).join('')}</div>` : ''}
@@ -56,7 +57,7 @@ export function render(ctx) {
       </li>`;
     }).join('')}</ul>
     ${ctx.events.status !== 'off' && !isPast ? `<div class="row between mt-s"><span class="tiny sub"><i class="cal-dot"></i>캘린더 근무는 자동으로 들어와요 · ${esc(ctx.events.message || '')}</span><button class="link" data-act="w-import">다시 불러오기</button></div>` : ''}
-    <div class="tiny mute mt-s">근무를 넣으면 FRIDAY가 운동을 근무가 가벼운 날로 옮겨요. 직접 고른 날은 그대로 둡니다.</div>
+    <div class="tiny mute mt-s">${weeklyOf(state) ? '요일 고정 중 — 정한 요일대로 두고, 놓친 운동만 쉬는 날로 옮겨요. 긴 근무와 겹치는 날은 「근무 김」으로 알려요.' : '근무를 넣으면 FRIDAY가 운동을 근무가 가벼운 날로 옮겨요. 직접 고른 날은 그대로 둡니다.'}</div>
   </section>`;
 
   const showReview = isPast || (isCur && (today === addDays(ws, 6)));
@@ -120,7 +121,7 @@ function openDay(ctx, date) {
   const cur = w.plan[date] || 'rest';
   openSheet(`<h3 class="sheet-title">${esc(fmtFull(date))}</h3>
     <div class="opts">${['chest', 'back', 'legs', 'full', 'rest'].map((s) => `<button class="opt ${s === cur ? 'rec' : ''}" data-split="${s}"><b>${esc(SPLITS[s].name)}</b></button>`).join('')}</div>
-    ${w.manual[date] ? '<button class="btn ghost block mt-s" id="d-auto">고정 풀기 (FRIDAY에게 맡기기)</button>' : '<p class="tiny mute mt-s">직접 고르면 그날은 고정되고, 나머지 날을 FRIDAY가 맞춰요.</p>'}`, {
+    ${w.manual[date] ? `<button class="btn ghost block mt-s" id="d-auto">${weeklyOf(ctx.state) ? '요일 루틴대로 되돌리기' : '고정 풀기 (FRIDAY에게 맡기기)'}</button>` : `<p class="tiny mute mt-s">${weeklyOf(ctx.state) ? '이번 주 이날만 바뀌어요. 요일 루틴은 그대로예요.' : '직접 고르면 그날은 고정되고, 나머지 날을 FRIDAY가 맞춰요.'}</p>`}`, {
     onMount: (el) => {
       el.querySelectorAll('[data-split]').forEach((b) => {
         b.onclick = () => {
@@ -213,6 +214,7 @@ export const actions = {
   'w-nav': (ctx, el) => { ctx.weekView = addDays(ctx.weekView || weekStart(ctx.today), +el.dataset.v); ctx.render(); },
   'w-targets': (ctx) => openTargets(ctx, ctx.weekView || weekStart(ctx.today)),
   'w-day': (ctx, el) => openDay(ctx, el.dataset.v),
+  'w-weekly': (ctx) => openWeekly(ctx),
   'w-shift': (ctx, el) => openShift(ctx, el.dataset.v),
   'w-shift-rm': (ctx, el) => {
     const sh = ctx.state.shifts.find((s) => s.id === el.dataset.v);
@@ -227,8 +229,8 @@ export const actions = {
     const ws = ctx.weekView || weekStart(ctx.today);
     const w = ensureWeek(ctx.state, ws);
     const hasManual = Object.keys(w.manual).some((d) => d >= ctx.today);
-    const run = () => { Object.keys(w.manual).forEach((d) => { if (d >= ctx.today) delete w.manual[d]; }); planWeek(ctx.state, ws, ctx.today > ws ? ctx.today : ws); ctx.save(); ctx.render(); toast('남은 날을 다시 배치했어요'); };
-    if (hasManual) confirmSheet('남은 날을 다시 배치할까요?', '직접 고정한 날도 풀고 FRIDAY가 근무 일정을 보고 다시 정해요.', '다시 배치', run);
+    const run = () => { Object.keys(w.manual).forEach((d) => { if (d >= ctx.today) delete w.manual[d]; }); planWeek(ctx.state, ws, ctx.today > ws ? ctx.today : ws); ctx.save(); ctx.render(); toast(weeklyOf(ctx.state) ? '남은 날을 요일 루틴대로 되돌렸어요' : '남은 날을 다시 배치했어요'); };
+    if (hasManual) confirmSheet('남은 날을 다시 배치할까요?', weeklyOf(ctx.state) ? '직접 바꾼 날도 풀고 요일 루틴대로 되돌려요.' : '직접 고정한 날도 풀고 FRIDAY가 근무 일정을 보고 다시 정해요.', '다시 배치', run);
     else run();
   },
   'w-import': (ctx) => ctx.refreshCalendar(true),

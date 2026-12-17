@@ -2,9 +2,9 @@
 import { esc, uid, num, addDays, fmtFull, weekStart } from '../core.js';
 import { phaseOf } from '../arc.js';
 import { SPLITS, templateFor, suggest, workoutOn, workoutDone, e1rm, strengthDrop, lastSession } from '../health.js';
-import { ensureWeek, isTrain, planWeek } from '../plan.js';
+import { ensureWeek, isTrain, planWeek, weeklyOf, weeklyCount } from '../plan.js';
 import { toast, confirmSheet, fmtN } from '../ui.js';
-import { openRoutine, openRoutineCheck } from './routine.js';
+import { openRoutine, openRoutineCheck, openWeekly } from './routine.js';
 
 const josaWa = (w) => { const c = String(w).trim().slice(-1).charCodeAt(0); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '과' : '와'; };
 const RPE = ['', '6', '7', '7.5', '8', '8.5', '9', '9.5', '10'];
@@ -50,6 +50,7 @@ export function render(ctx) {
     <div class="chips mt-s">${['chest', 'back', 'legs', 'full'].map((s) => `<button class="chip sm ${s === split ? 'on' : ''}" data-act="t-split" data-v="${s}" ${wo && wo.sets.length && s !== split ? 'disabled' : ''}>${esc(SPLITS[s].short)}</button>`).join('')}</div>
     <label class="check mt-s"><input type="checkbox" data-act="t-pt" ${wo?.pt ? 'checked' : ''}> PT 세션 <span class="tiny mute">(트레이너 루틴이 우선 — 한 종목씩 자유롭게 기록)</span></label>
     <div class="row gap mt-s"><button class="btn ghost sm grow" data-act="t-routine" data-v="${split}">루틴 편집</button><button class="btn ghost sm grow" data-act="t-check">FRIDAY 루틴 점검</button></div>
+    <button class="btn ghost sm block mt-s" data-act="t-weekly">요일별 루틴 · ${weeklyOf(state) ? `요일 고정 (주 ${weeklyCount(weeklyOf(state))}회)` : 'FRIDAY 자동 배치'}</button>
     ${deload ? '<div class="note">디로드 주간: 무게 10%↓, 세트 60%. 회복해야 다음 3주를 밀 수 있어요.</div>' : ''}
   </section>`;
 
@@ -112,6 +113,7 @@ function touched(ctx, date) {
 export const actions = {
   't-routine': (ctx, el) => openRoutine(ctx, el.dataset.v === 'rest' ? 'chest' : el.dataset.v),
   't-check': (ctx) => openRoutineCheck(ctx),
+  't-weekly': (ctx) => openWeekly(ctx),
   't-date': (ctx, el) => { ctx.trainDate = el.dataset.v; ctx.render(); },
   't-split': (ctx, el) => {
     const date = ctx.trainDate || ctx.today;

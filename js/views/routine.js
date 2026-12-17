@@ -1,6 +1,7 @@
 /* 루틴 편집 · FRIDAY 루틴 점검
  * 편집은 시트 안의 임시 사본(draft)에서 하고, 저장할 때만 state 에 반영한다. */
-import { esc, today as todayOf } from '../core.js';
+import { esc, today as todayOf, DOW_KO } from '../core.js';
+import { WEEKLY_SPLITS, weeklyOf, weeklyCheck, setWeekly, isTrain } from '../plan.js';
 import { phaseOf } from '../arc.js';
 import { SPLITS, ROUTINE_SPLITS, routineOf, cleanItem, isCustomRoutine, routineCheck, routinePrompt } from '../health.js';
 import { openSheet, closeSheet, toast, confirmSheet } from '../ui.js';
@@ -142,3 +143,47 @@ function aiHtml(text) {
   return `<div class="fr-tag">FRIDAY 조언</div><ul class="rc-ai">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>`;
 }
 
+
+/* ── 요일별 루틴 ──
+ * 월~일 각 요일에 부위(가슴·등·하체) 또는 휴식을 고른다. 끄면 예전처럼 FRIDAY가 근무를 보고 배치한다. */
+const WK_LABEL = { chest: '가슴', back: '등', legs: '하체', rest: '휴식' };
+export function openWeekly(ctx) {
+  const st = ctx.state;
+  const cur = weeklyOf(st);
+  let fixed = !!cur;
+  /* 처음 켤 땐 지금 이번 주 배치(없으면 분할 순서)를 출발점으로 */
+  let draft = cur ? cur.slice() : (() => {
+    const seq = (st.profile.split || []).slice();
+    const pick = [0, 1, 2, 3, 4, 5, 6].map(() => 'rest');
+    const slots = { 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 3, 4], 6: [0, 1, 2, 3, 4, 5] }[Math.min(6, Math.max(2, seq.length))];
+    slots.forEach((d, i) => { pick[d] = seq[i] || 'chest'; });
+    return pick;
+  })();
+  const body = () => {
+    const chk = weeklyCheck(st, draft, ctx.today);
+    return `<h3 class="sheet-title">요일별 루틴</h3>
+    <div class="seg mt-s" role="tablist">
+      <button class="${fixed ? '' : 'on'}" data-wk-mode="auto">FRIDAY 자동 배치</button>
+      <button class="${fixed ? 'on' : ''}" data-wk-mode="fixed">요일 고정</button>
+    </div>
+    ${fixed ? `<ul class="wk-grid mt">${DOW_KO.map((n, i) => `<li><b class="${i >= 5 ? 'we' : ''}">${n}</b><div class="chips">${WEEKLY_SPLITS.map((s) => `<button class="chip sm ${draft[i] === s ? 'on' : ''}" data-wk-d="${i}" data-wk-s="${s}" aria-pressed="${draft[i] === s}">${WK_LABEL[s]}</button>`).join('')}</div></li>`).join('')}</ul>
+      <div class="tiny sub mt-s">주 ${draft.filter(isTrain).length}회 · 가슴 ${draft.filter((x) => x === 'chest').length} · 등 ${draft.filter((x) => x === 'back').length} · 하체 ${draft.filter((x) => x === 'legs').length}</div>
+      ${chk.error ? `<div class="note warn mt-s">${esc(chk.error)}</div>` : ''}
+      ${chk.notes.map((t) => `<div class="note mt-s">${esc(t)}</div>`).join('')}
+      <p class="tiny mute mt-s">이번 주부터 적용돼요. 하루만 바꾸려면 「이번 주」에서 그날을 누르세요. 운동을 놓치면 FRIDAY가 쉬는 날로 옮기자고 제안하고, 목표를 낮추면 뒤쪽 요일부터 쉬어요.</p>`
+    : `<p class="sub mt">근무·과외 일정을 보고 FRIDAY가 매주 운동하기 좋은 날을 골라요. 분할 순서와 주 횟수는 「나 → 프로필」에서 바꿔요.</p>`}
+    <div class="row gap mt"><button class="btn ghost grow" data-act="sheet-close">취소</button><button class="btn primary grow" id="wk-save" ${fixed && !chk.ok ? 'disabled' : ''}>저장</button></div>`;
+  };
+  const mount = (el) => {
+    const redraw = () => { el.innerHTML = body(); mount(el); };
+    el.querySelectorAll('[data-wk-mode]').forEach((b) => { b.onclick = () => { fixed = b.dataset.wkMode === 'fixed'; redraw(); }; });
+    el.querySelectorAll('[data-wk-d]').forEach((b) => { b.onclick = () => { draft[+b.dataset.wkD] = b.dataset.wkS; redraw(); }; });
+    el.querySelector('#wk-save').onclick = () => {
+      if (fixed && !weeklyCheck(st, draft, ctx.today).ok) return;
+      setWeekly(st, fixed ? draft : null, ctx.today);
+      ctx.save(); closeSheet(true); ctx.render();
+      toast(fixed ? `요일 고정 저장 · 주 ${draft.filter(isTrain).length}회` : 'FRIDAY 자동 배치로 바꿨어요');
+    };
+  };
+  openSheet(body(), { onMount: mount, tall: true });
+}

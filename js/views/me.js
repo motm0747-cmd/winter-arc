@@ -1,7 +1,8 @@
 /* 나 — 프로필, 인바디, 계정·동기화, 캘린더, 단백질 블록, 데이터 */
-import { esc, uid, num, today as todayOf, fmtFull, isYmd, normalize, KEY, weekStart } from '../core.js';
+import { esc, uid, num, today as todayOf, fmtFull, isYmd, normalize, KEY, weekStart, DOW_KO } from '../core.js';
 import { ROLES, MAX_CALENDARS, calendarsOf, cleanCalendar, guessRole } from '../calendars.js';
-import { ensureWeek, planWeek } from '../plan.js';
+import { ensureWeek, planWeek, weeklyOf } from '../plan.js';
+import { openWeekly } from './routine.js';
 import { ARC } from '../arc.js';
 import { SPLITS, fatGoal, latestBody, targets, DEFAULT_FOODS, foodsOf } from '../health.js';
 import { phaseOf } from '../arc.js';
@@ -48,12 +49,14 @@ export function render(ctx) {
       <label>출생 연도<input id="p-by" type="number" inputmode="numeric" min="1950" max="2015" value="${esc(p.birthYear ?? '')}"></label>
       <label>키 (cm)<input id="p-h" type="number" inputmode="decimal" min="120" max="230" value="${esc(p.heightCm ?? '')}"></label>
       <label>성별<select id="p-sex"><option value="M" ${p.sex === 'M' ? 'selected' : ''}>남</option><option value="F" ${p.sex === 'F' ? 'selected' : ''}>여</option></select></label>
-      <label>주 운동 횟수<select id="p-ws">${[3, 4, 5, 6].map((n) => `<option ${p.weeklySessions === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
+      ${weeklyOf(state) ? `<label>주 운동 횟수<input value="${p.weeklySessions}회 (요일 고정)" disabled></label>` : `<label>주 운동 횟수<select id="p-ws">${[3, 4, 5, 6].map((n) => `<option ${p.weeklySessions === n ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`}
       <label>남은 PT 회차<input id="p-pt" type="number" inputmode="numeric" min="0" max="100" value="${esc(p.ptLeft ?? 0)}"></label>
       <label class="span2">단백질 목표 (g, 비우면 체중×2.0)<input id="p-prot" type="number" inputmode="numeric" min="40" max="300" value="${esc(p.proteinTarget ?? '')}" placeholder="${t ? t.protein : ''}"></label>
     </div>
-    <div class="lbl">분할 순서</div>
+    ${weeklyOf(state) ? `<div class="lbl">요일별 루틴</div>
+    <div class="row between"><span class="tiny sub">${weeklyOf(state).map((x, i) => `${DOW_KO[i]} ${x === 'rest' ? '휴식' : SPLITS[x].short}`).join(' · ')}</span><button class="link" data-act="m-weekly">바꾸기</button></div>` : `<div class="lbl">분할 순서</div>
     <div class="split-order">${p.split.map((s, i) => `<select data-split-i="${i}">${SPLIT_ORDER.map((o) => `<option value="${o}" ${o === s ? 'selected' : ''}>${esc(SPLITS[o].short)}</option>`).join('')}</select>`).join('')}</div>
+    <button class="link mt-s" data-act="m-weekly">요일별로 직접 정하기</button>`}
     <button class="btn primary block mt" data-act="m-profile">프로필 저장</button>
     ${t ? `<div class="tiny sub mt-s">기초대사량 약 ${fmtN(t.bmr)}kcal · 유지 칼로리 약 ${fmtN(t.maint)}kcal (활동계수 1.55, Mifflin–St Jeor 추정)</div>` : ''}
   </section>`;
@@ -245,14 +248,17 @@ export const actions = {
     p.birthYear = by; p.heightCm = h; p.sex = v('p-sex');
     p.ptLeft = Math.max(0, Math.round(pt));
     p.proteinTarget = prot;
-    const ws = +v('p-ws');
-    const order = [...document.querySelectorAll('[data-split-i]')].map((s) => s.value);
-    p.weeklySessions = ws;
-    const base = ['chest', 'back', 'legs', 'chest', 'back', 'legs'];
-    p.split = Array.from({ length: ws }, (_, i) => order[i] || base[i]);
+    if (!weeklyOf(ctx.state)) {
+      const ws = +v('p-ws');
+      const order = [...document.querySelectorAll('[data-split-i]')].map((s) => s.value);
+      p.weeklySessions = ws;
+      const base = ['chest', 'back', 'legs', 'chest', 'back', 'legs'];
+      p.split = Array.from({ length: ws }, (_, i) => order[i] || base[i]);
+    }
     ctx.save(); ctx.render(); toast('저장했어요');
   },
   'm-inbody': (ctx) => openInbody(ctx),
+  'm-weekly': (ctx) => openWeekly(ctx),
   'm-ib-rm': (ctx, el) => confirmSheet('이 인바디 기록을 지울까요?', '', '지우기', () => {
     ctx.state.inbody = ctx.state.inbody.filter((x) => x.id !== el.dataset.v); ctx.save(); ctx.render();
   }, { danger: true }),

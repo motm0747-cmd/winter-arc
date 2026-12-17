@@ -672,6 +672,43 @@ await step('알림 켜기 → 7일치 문구 · 테스트 · 점검 · 급여명
   await ctx.close();
 });
 
+await step('요일별 루틴: 운동 탭에서 요일 고정 → 이번 주 반영 → 나 프로필 요약 → 자동 배치로 되돌리기', async () => {
+  const { ctx, page, errors } = await open(browser, { now: '2027-01-11T09:00:00', state: missedState() });
+  await tab(page, 'train');
+  await page.click('[data-act="t-weekly"]');
+  await page.click('[data-wk-mode="fixed"]');
+  const pick = ['legs', 'rest', 'chest', 'rest', 'back', 'legs', 'rest'];
+  for (let i = 0; i < 7; i++) await page.click(`[data-wk-d="${i}"][data-wk-s="${pick[i]}"]`);
+  assert.match(await page.locator('.sheet-body').innerText(), /주 4회 · 가슴 1 · 등 1 · 하체 2/);
+  await shot(page, '24-weekly');
+  // 휴식 없는 표는 저장 못 함
+  await page.click('[data-wk-d="1"][data-wk-s="back"]');
+  await page.click('[data-wk-d="3"][data-wk-s="chest"]');
+  await page.click('[data-wk-d="6"][data-wk-s="back"]');
+  assert.equal(await page.locator('#wk-save').isDisabled(), true);
+  await page.click('[data-wk-d="1"][data-wk-s="rest"]');
+  await page.click('[data-wk-d="3"][data-wk-s="rest"]');
+  await page.click('[data-wk-d="6"][data-wk-s="rest"]');
+  await page.click('#wk-save');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).profile.weekly?.[0] === 'legs');
+  const plan = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('arc_v1')); const w = s.weeks['2027-01-11']; return ['11', '12', '13', '14', '15', '16', '17'].map((d) => w.plan['2027-01-' + d]); });
+  assert.deepEqual(plan, pick);
+  assert.match(await page.locator('[data-act="t-weekly"]').innerText(), /요일 고정 \(주 4회\)/);
+  await tab(page, 'week');
+  assert.match(await page.locator('#view').innerText(), /요일 고정/);
+  await tab(page, 'me');
+  assert.match(await page.locator('#view').innerText(), /월 하체 · 화 휴식 · 수 가슴/);
+  await page.click('[data-act="m-profile"]');            // 요일 고정 중에도 프로필 저장이 된다
+  await page.click('[data-act="m-weekly"]');
+  await page.click('[data-wk-mode="auto"]');
+  await page.click('#wk-save');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('arc_v1')).profile.weekly === null);
+  assert.equal(await page.locator('#p-ws').count(), 1);
+  await scan(page, '요일별 루틴');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 await browser.close();
 console.log(failures ? `\n✗ ${failures}개 실패` : `\n✓ 전부 통과 (${results.length})`);
 process.exit(failures ? 1 : 0);

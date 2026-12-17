@@ -9,7 +9,7 @@
  *  3) 연속 기록은 '이틀 연속 빼먹지 않기'로 센다. 하루 빠져도 끊기지 않는다.
  *  4) 다음 주 목표는 이번 주 실적으로 정한다. 실적보다 크게 올리면 말린다.
  * ═══════════════════════════════════════════════════════════════════════ */
-import { addDays, diffDays, weekDays, weekStart, uid, num, clamp, day as dayOf, spanHours, toMin, dow } from './core.js';
+import { addDays, diffDays, weekDays, weekStart, uid, num, clamp, day as dayOf, spanHours, toMin, dow, DOW_KO } from './core.js';
 import { ARC, phaseOf } from './arc.js';
 import { workoutOn, workoutDone, proteinOf } from './health.js';
 import { targetsFor } from './nutrition.js';
@@ -21,6 +21,66 @@ export const METRICS = {
 };
 const TRAIN = ['chest', 'back', 'legs', 'full'];
 export const isTrain = (split) => TRAIN.includes(split);
+
+/* ── 요일 고정 루틴 ──
+ * profile.weekly = [월, 화, …, 일] 각 칸은 'chest' | 'back' | 'legs' | 'rest'. null 이면 FRIDAY 자동 배치.
+ * 고정해도 '안 그만두기' 규칙은 그대로다: 놓친 운동은 쉬는 날로 옮길 수 있고,
+ * 목표를 낮추면 뒤쪽 요일부터 쉬는 날이 된다. 하루만 바꾸고 싶으면 「이번 주」에서 그날만 고른다. */
+export const WEEKLY_SPLITS = ['chest', 'back', 'legs', 'rest'];
+export function weeklyOf(state) {
+  const wk = state.profile && state.profile.weekly;
+  return Array.isArray(wk) && wk.length === 7 ? wk : null;
+}
+export const weeklyCount = (wk) => wk.filter((x) => isTrain(x)).length;
+
+/* 요일 표를 저장하기 전에 볼 점 — 막지는 않고 알려만 준다 (휴식 없음은 막는다) */
+export function weeklyCheck(state, wk, today) {
+  const n = weeklyCount(wk);
+  const out = { ok: n >= 2, error: '', notes: [] };
+  if (n < 2) { out.error = '운동하는 요일을 2일 이상 골라 주세요'; return out; }
+  if (n === 7) { out.ok = false; out.error = '쉬는 날이 하루는 있어야 해요. 회복해야 근육이 자라요'; return out; }
+  for (let i = 0; i < 7; i++) {
+    const a = wk[i], b = wk[(i + 1) % 7];
+    if (isTrain(a) && a === b) out.notes.push(`${DOW_KO[i]}·${DOW_KO[(i + 1) % 7]} 이틀 연속 같은 부위예요. 회복할 틈(48시간쯤)을 두면 더 좋아요.`);
+  }
+  if (n === 6) out.notes.push('주 6일은 꽤 많아요. 힘든 주엔 「오늘 힘들어요」로 최소 버전을 써도 괜찮아요.');
+  /* 앞으로 2주 근무와 겹치는 날 */
+  const clash = [];
+  for (let k = 0; k < 14; k++) {
+    const d = addDays(today, k);
+    if (d < ARC.start || d > ARC.end) continue;
+    if (isTrain(wk[dow(d)]) && dayScore(state, d) <= -2.4) clash.push(d);
+  }
+  if (clash.length) out.notes.push(`앞으로 2주 중 ${clash.length}일은 운동 요일에 긴 근무가 있어요 (${clash.map((d) => `${+d.slice(5, 7)}/${+d.slice(8)}(${DOW_KO[dow(d)]})`).join(', ')}). 그날은 「이번 주」에서 그날만 바꾸거나 최소 버전으로 해요.`);
+  return out;
+}
+
+/* 요일 표 저장 — 이번 주부터 적용. 지난날과 오늘 직접 고른 계획은 그대로 둔다 */
+export function setWeekly(state, wk, today) {
+  const at = new Date().toISOString();
+  if (wk) {
+    state.profile.weekly = wk.slice();
+    state.profile.split = wk.filter((x) => isTrain(x));
+    state.profile.weeklySessions = state.profile.split.length;
+  } else {
+    state.profile.weekly = null;
+  }
+  const cur = weekStart(today);
+  Object.keys(state.weeks).filter((ws) => ws >= cur).forEach((ws) => {
+    const w = ensureWeek(state, ws);
+    Object.keys(w.manual).forEach((d) => { if (d > today) delete w.manual[d]; });
+    if (wk) {
+      const n = activeDays(ws).filter((d) => isTrain(wk[dow(d)])).length;
+      const t = w.targets.workout;
+      const next = { base: Math.max(1, Math.min(t.base, n - (n >= 3 ? 1 : 0))), stretch: n };
+      if (n && (next.base !== t.base || next.stretch !== t.stretch)) {
+        w.history.push({ at, metric: 'workout', from: { ...t }, to: next, why: 'weekly' });
+        w.targets.workout = next;
+      }
+    }
+    planWeek(state, ws, today > ws ? today : ws);
+  });
+}
 
 /* Arc 안의 날만 계획한다. Arc 전에 미리 써 보는 주는 7일 모두 */
 export function activeDays(ws) {
@@ -114,6 +174,24 @@ export function planWeek(state, ws, fromDate) {
   });
 
   const open = days.filter((d) => d >= fromDate && !w.manual[d] && !workoutDone(workoutOn(state, d)));
+  const wk = weeklyOf(state);
+  if (wk) {
+    /* 요일 고정: 그 요일의 부위를 먼저 넣고, 남은 몫(놓친 운동)은 쉬는 날 중 좋은 날로 */
+    const set = {};
+    open.forEach((d) => {
+      const t = wk[dow(d)];
+      const i = isTrain(t) ? remaining.indexOf(t) : -1;
+      if (i >= 0) { set[d] = t; remaining.splice(i, 1); }
+    });
+    const free = open.filter((d) => !set[d])
+      .map((d) => ({ d, fixed: isTrain(wk[dow(d)]) ? 1 : 0, s: dayScore(state, d) }))
+      .sort((a, b) => b.fixed - a.fixed || b.s - a.s || (a.d < b.d ? -1 : 1));
+    const extra = free.slice(0, Math.min(remaining.length, free.length)).map((x) => x.d).sort();
+    extra.forEach((d, i) => { set[d] = remaining[i]; });
+    open.forEach((d) => { w.plan[d] = set[d] || 'rest'; });
+    const got = Object.keys(set).length;
+    return { placed: placed + got, want, short: want - placed - got };
+  }
   const n = Math.max(0, Math.min(remaining.length, open.length));
   const chosen = open.map((d) => ({ d, s: dayScore(state, d) }))
     .sort((a, b) => b.s - a.s || (a.d < b.d ? -1 : 1))

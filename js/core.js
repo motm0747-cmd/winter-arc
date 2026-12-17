@@ -89,6 +89,7 @@ export function defaultState() {
       birthYear: null, sex: 'M', heightCm: null,
       weeklySessions: 5,
       split: ['chest', 'back', 'legs', 'chest', 'back'],
+      weekly: null,                       // 요일 고정 [월..일] 'chest'|'back'|'legs'|'rest' — 비우면 FRIDAY 자동 배치
       proteinTarget: null,                // 비우면 체중으로 계산
       ptLeft: 0                           // 남은 PT 회차
     },
@@ -132,6 +133,11 @@ export function normalize(raw) {
   out.settings = { ...d.settings, ...obj(s.settings) };
   if (!Array.isArray(out.profile.split) || !out.profile.split.length) out.profile.split = d.profile.split.slice();
   out.profile.weeklySessions = clamp(Math.round(num(out.profile.weeklySessions, 5)), 2, 7);
+  {
+    const wk = out.profile.weekly;
+    const okWk = Array.isArray(wk) && wk.length === 7 && wk.every((x) => ['chest', 'back', 'legs', 'rest'].includes(x)) && wk.filter((x) => x !== 'rest').length >= 2;
+    out.profile.weekly = okWk ? wk.slice() : null;
+  }
   if (!Array.isArray(out.settings.shiftWords)) out.settings.shiftWords = d.settings.shiftWords.slice();
   if (!Array.isArray(out.settings.tutorWords)) out.settings.tutorWords = d.settings.tutorWords.slice();
   if (!Array.isArray(out.settings.calendars)) out.settings.calendars = [];
