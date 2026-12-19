@@ -1,6 +1,6 @@
 # ❄️ Winter Arc by FRIDAY
 
-A personal coaching web app for one winter break (2026‑12‑18 → 2027‑03‑01, 74 days).
+A personal coaching web app for one winter break (2026‑12‑21 Mon → 2027‑03‑01, 71 days).
 It's part of the FRIDAY project, and FRIDAY calls you "보스" (boss).
 
 > **This app isn't designed for perfection. It's designed so you don't quit.**
@@ -43,7 +43,7 @@ Rules calculate, FRIDAY talks and proposes. Every AI proposal comes back as JSON
 ### Arc phases
 | Dates | Phase | Diet |
 |---|---|---|
-| 12/18–12/20 | Setup | Maintenance |
+| before 12/21 | Prep (not counted) | — |
 | 12/21–1/10 | 1 · Adapt | Maintenance (while PT continues) |
 | 1/11–1/31 | 2 · Accelerate | −500 kcal |
 | 2/1–2/7 | Deload (Lunar New Year) | Maintenance |

@@ -5,7 +5,7 @@
 import { loadState, saveState, normalize, today as todayOf, hourNow, addDays, weekStart, KEY } from './core.js';
 import { refreshPushPlan } from './push.js';
 import { VERSION } from './version.js';
-import { ensureWeek, planWeek } from './plan.js';
+import { ensureWeek, planWeek, realignArc } from './plan.js';
 import { calendarsOf, expandAll, syncShifts } from './calendars.js';
 import { parseICS, eventsOn } from './ics.js';
 import { morningReport, aiPrompt } from './coach.js';
@@ -74,6 +74,7 @@ function render() {
       const fresh = !ctx.state.weeks[ws];
       ensureWeek(ctx.state, ws);
       if (fresh) ctx.save();            // 새 주의 계획은 만들자마자 저장 (다른 기기와 같은 계획을 보게)
+      if (realignArc(ctx.state, ctx.today)) ctx.save();   // Arc 시작일이 바뀐 뒤 첫 실행 — 첫 주 다시 잡기
       if (refreshPushPlan(ctx.state, ctx.today)) ctx.save();   // 알림 문구 7일치 (알림을 켰을 때만)
     }
     const g = GROUPS[groupOf(ctx.tab)];

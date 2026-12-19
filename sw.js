@@ -3,7 +3,7 @@
  * 앱 껍데기는 캐시해서 오프라인에도 뜨게 하고, Supabase 호출은 절대 캐시하지 않는다.
  * 파일을 바꾸면 CACHE 이름을 js/version.js 의 VERSION 과 같이 올린다 — 이전 캐시는 자동으로 지워진다.
  * ═══════════════════════════════════════════════════════════════════════ */
-const CACHE = 'winter-arc-2026.12.17-a';
+const CACHE = 'winter-arc-2026.12.19-a';
 const SHELL = [
   './', './index.html', './manifest.webmanifest', './config.js', './sync.js', './vendor/supabase.js',
   './css/app.css',

@@ -3,6 +3,7 @@ import { esc, uid, num, today as todayOf, isYmd, weekStart } from '../core.js';
 import { SPLITS } from '../health.js';
 import { ensureWeek, defaultTargets } from '../plan.js';
 import { toast } from '../ui.js';
+import { ARC, arcInfo } from '../arc.js';
 
 const STEPS = 4;
 
@@ -14,7 +15,7 @@ export function render(ctx) {
   if (st.step === 0) {
     body = `<div class="ob-hero"><div class="snow" aria-hidden="true"></div><div class="wm">WINTER <em>ARC</em></div><div class="tiny sub">by FRIDAY</div></div>
       <p class="greet">반갑습니다, 보스. FRIDAY입니다.</p>
-      <p class="lead">앞으로 74일, 운동·식단·마음을 같이 챙길게요. 시작 전에 세 가지만 약속하죠.</p>
+      <p class="lead">${+ARC.start.slice(5, 7)}월 ${+ARC.start.slice(8)}일 월요일부터 ${arcInfo(ARC.start).total}일, 운동·식단·마음을 같이 챙길게요. 시작 전에 세 가지만 약속하죠.</p>
       <ol class="rules">
         <li><b>작게 시작합니다.</b> 첫 주 목표는 일부러 한 단계 낮게 잡아요.</li>
         <li><b>목표는 기본과 도전, 두 개.</b> 기본만 채워도 그 주는 성공이에요.</li>

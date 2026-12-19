@@ -96,7 +96,8 @@ function hasHistory(state, beforeWs) {
 export function defaultTargets(state, ws) {
   const sessions = state.profile.weeklySessions;
   const prevWs = addDays(ws, -7);
-  const prev = state.weeks[prevWs];
+  /* 시작 전 주(준비)의 목표는 Arc 첫 주로 넘기지 않는다 — 첫 주는 늘 작게 새로 */
+  const prev = ws > weekStart(ARC.start) ? state.weeks[prevWs] : null;
   let t;
   if (prev && prev.review && prev.review.next) t = JSON.parse(JSON.stringify(prev.review.next));
   else if (prev && prev.targets) t = JSON.parse(JSON.stringify(prev.targets));
@@ -116,6 +117,20 @@ export function defaultTargets(state, ws) {
     });
   }
   return t;
+}
+
+/* Arc 시작일이 바뀐 뒤 처음 열 때 한 번 — 이미 만들어진 첫 주를 새 시작일 기준으로 다시 잡는다.
+ * 직접 바꾼 목표(기록 있음)나 끝낸 회고는 건드리지 않는다. 운동·식단 기록은 그대로다. */
+export function realignArc(state, today) {
+  if (state.settings.arcStart === ARC.start) return false;
+  const w1 = weekStart(ARC.start);
+  const w = state.weeks[w1];
+  if (w && !(w.history || []).length && !w.review) {
+    w.targets = defaultTargets(state, w1);
+    planWeek(state, w1, today > w1 ? today : w1);
+  }
+  state.settings.arcStart = ARC.start;
+  return true;
 }
 
 export function ensureWeek(state, ws) {
@@ -248,7 +263,8 @@ export function missedDays(state, today) {
   const w = state.weeks[ws];
   if (!w) return [];
   const acked = new Set(state.resets.map((r) => r.day));
-  return activeDays(ws).filter((d) => d < today && isTrain(w.plan[d]) && !workoutDone(workoutOn(state, d)) && !acked.has(d));
+  /* 시작 전(준비) 날은 놓쳐도 묻지 않는다 */
+  return activeDays(ws).filter((d) => d >= ARC.start && d < today && isTrain(w.plan[d]) && !workoutDone(workoutOn(state, d)) && !acked.has(d));
 }
 
 export const REASONS = [

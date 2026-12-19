@@ -1,6 +1,6 @@
 /* 오늘 — 모닝 리포트, 오늘의 세 가지, 놓친 날 다시 맞추기, 오늘의 문장 */
 import { esc, addDays, weekStart, fmtFull, day as dayOf } from '../core.js';
-import { arcInfo } from '../arc.js';
+import { arcInfo, ARC } from '../arc.js';
 import { SPLITS, workoutOn, workoutDone, proteinOf } from '../health.js';
 import { missedDays, recoveryOptions, applyRecovery, REASONS, makeMinimal, pendingReview, isTrain, proteinTarget, checkedIn } from '../plan.js';
 import { morningReport, recoveryIntro, RECOVERY_LINES } from '../coach.js';
@@ -30,9 +30,9 @@ export function render(ctx) {
   const ch = rep.chain;
 
   const hero = info.status === 'before'
-    ? `<div class="hero-k">시작까지</div><div class="hero-big">D-${info.dToStart}</div><div class="hero-sub">12월 18일 Winter Arc 시작 · 74일</div>`
+    ? `<div class="hero-k">시작까지</div><div class="hero-big">D-${info.dToStart}</div><div class="hero-sub">${+ARC.start.slice(5, 7)}월 ${+ARC.start.slice(8)}일(월) Winter Arc 시작 · ${info.total}일</div>`
     : info.status === 'after'
-      ? `<div class="hero-k">Winter Arc</div><div class="hero-big">완주</div><div class="hero-sub">74일 동안 수고했어요, ${esc(state.profile.name)}</div>`
+      ? `<div class="hero-k">Winter Arc</div><div class="hero-big">완주</div><div class="hero-sub">${info.total}일 동안 수고했어요, ${esc(state.profile.name)}</div>`
       : `<div class="hero-k">${esc(rep.phase.name)}</div><div class="hero-big">D-${info.dLeft}</div><div class="hero-sub">${info.dayN}일차 / ${info.total}일 · ${esc(rep.status.split(' · ')[1] || '')}</div>`;
 
   /* 놓친 날 — 가장 먼저 */

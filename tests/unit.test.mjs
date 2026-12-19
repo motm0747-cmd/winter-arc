@@ -3,11 +3,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultState, normalize, addDays, weekStart, spanHours, today as todayOf } from '../js/core.js';
-import { arcInfo, ARC, PHASES, phaseOf } from '../js/arc.js';
+import { arcInfo, ARC, PHASES, phaseOf, weekLabel } from '../js/arc.js';
 import { targets, fatGoal, suggest, weightTrend, routineOf, templateFor, routineCheck, routinePrompt, musclesOf, cleanItem, rateAdvice, workoutDone, e1rm, strengthDrop } from '../js/health.js';
 import {
   ensureWeek, planWeek, weekProgress, missedDays, recoveryOptions, applyRecovery, chain,
-  reviewWeek, saveReview, overreach, defaultTargets, makeMinimal, pendingReview, activeDays
+  reviewWeek, saveReview, overreach, defaultTargets, makeMinimal, pendingReview, activeDays, realignArc
 } from '../js/plan.js';
 import { morningReport, aiPrompt, greeting, trainWindow } from '../js/coach.js';
 import { QUOTES, quoteFor } from '../js/quotes.js';
@@ -26,13 +26,16 @@ const lift = (s, date, split, n = 3) => s.workouts.push({ id: `w${date}`, date, 
 const checkin = (s, date, mood = 3) => { s.days[date] = { ...(s.days[date] || { meals: [] }), checkin: { mood, energy: 3, stress: 3 } }; };
 
 /* ── 기간 ── */
-test('Arc 기간: 74일, 단계 경계', () => {
-  assert.equal(arcInfo('2026-12-17').status, 'before');
-  assert.equal(arcInfo('2026-12-17').dToStart, 1);
-  const d1 = arcInfo('2026-12-18');
-  assert.equal(d1.total, 74); assert.equal(d1.dayN, 1); assert.equal(d1.week, 0); assert.equal(d1.phase.id, 'setup');
-  assert.equal(arcInfo(W1).week, 1);
-  assert.equal(arcInfo(W1).phase.id, 'adapt');
+test('Arc 기간: 12/21(월) 시작 71일, 단계 경계', () => {
+  assert.equal(ARC.start, W1);
+  assert.equal(arcInfo('2026-12-20').status, 'before');
+  assert.equal(arcInfo('2026-12-20').dToStart, 1);
+  assert.equal(arcInfo('2026-12-18').phase.id, 'prep');
+  assert.equal(phaseOf('2026-12-19'), null);
+  const d1 = arcInfo(W1);
+  assert.equal(d1.total, 71); assert.equal(d1.dayN, 1); assert.equal(d1.week, 1); assert.equal(d1.phase.id, 'adapt');
+  assert.equal(PHASES[0].from, W1);
+  assert.equal(weekLabel('2026-12-14'), '시작 전');
   assert.equal(arcInfo('2027-01-11').phase.id, 'accel');
   assert.equal(arcInfo('2027-02-03').phase.id, 'deload');
   assert.equal(arcInfo('2027-02-28').week, 10);
@@ -111,10 +114,14 @@ test('첫 주 목표는 작게 (기본 4 / 도전 5)', () => {
   const s = person();
   const t = defaultTargets(s, W1);
   assert.deepEqual(t.workout, { base: 4, stretch: 5 });
-  // 셋업 주(금~일 3일)는 비율로 줄인다
-  const t0 = defaultTargets(s, weekStart(ARC.start));
-  assert.equal(activeDays(weekStart(ARC.start)).length, 3);
-  assert.ok(t0.workout.stretch <= 3 && t0.workout.base <= t0.workout.stretch && t0.workout.base >= 1);
+  assert.equal(activeDays(W1).length, 7);
+  // 시작 전 주에 목표를 낮춰 뒀어도 첫 주는 새로 작게 시작한다
+  const pre = ensureWeek(s, '2026-12-14');
+  pre.targets.workout = { base: 1, stretch: 2 };
+  assert.deepEqual(defaultTargets(s, W1).workout, { base: 4, stretch: 5 });
+  // 그 뒤 주는 앞 주를 이어받는다
+  ensureWeek(s, W1).targets.workout = { base: 3, stretch: 4 };
+  assert.deepEqual(defaultTargets(s, addDays(W1, 7)).workout, { base: 3, stretch: 4 });
 });
 
 test('근무가 무거운 날·일요일을 피해 배치', () => {
@@ -271,7 +278,7 @@ test('모닝 리포트: 빈 상태·가득 찬 상태 모두 깨진 글자 없�
   const text = JSON.stringify(b);
   assert.doesNotMatch(text, bad);
   assert.match(text, /치과/); assert.match(trainWindow(s, '2027-01-12'), /출근 전/); assert.match(text, /감량기/); assert.match(text, /수면 5시간/);
-  assert.match(b.status, /Arc 26일차 · 4주차 · 2단계 · 가속/);
+  assert.match(b.status, /Arc 23일차 · 4주차 · 2단계 · 가속/);
   assert.match(aiPrompt(b), /보스/);
   assert.doesNotMatch(aiPrompt(b), /note/);
   assert.doesNotMatch(aiPrompt(b), /치과/);                // 일정 제목은 AI 에 보내지 않는다
@@ -812,4 +819,23 @@ test('요일 고정: 검사와 저장값 정리', () => {
   assert.equal(normalize({ profile: { weekly: ['chest', 'x', 'rest', 'rest', 'rest', 'rest', 'rest'] } }).profile.weekly, null);
   assert.equal(normalize({ profile: { weekly: 'bad' } }).profile.weekly, null);
   assert.deepEqual(normalize({ profile: { weekly: WK } }).profile.weekly, WK);
+});
+
+test('Arc 시작일 변경: 이미 만든 첫 주를 다시 잡고, 시작 전 날은 놓친 날로 묻지 않는다', () => {
+  const s = person();
+  const pre = ensureWeek(s, '2026-12-14');
+  pre.plan['2026-12-18'] = 'chest';                       // 예전(12/18 시작) 계획
+  const w = ensureWeek(s, W1);
+  w.targets.workout = { base: 2, stretch: 3 };            // 예전 셋업 주에서 이어받은 작은 목표
+  assert.deepEqual(missedDays(s, '2026-12-19'), []);
+  assert.equal(realignArc(s, '2026-12-19'), true);
+  assert.deepEqual(w.targets.workout, { base: 4, stretch: 5 });
+  assert.equal(activeDays(W1).filter((d) => w.plan[d] !== 'rest').length, 5);
+  assert.equal(realignArc(s, '2026-12-19'), false);       // 한 번만
+  // 직접 바꾼 목표는 건드리지 않는다
+  const s2 = person();
+  ensureWeek(s2, W1);
+  setT(s2, W1, 'workout', 2, 3, 'manual');
+  realignArc(s2, '2026-12-19');
+  assert.deepEqual(s2.weeks[W1].targets.workout, { base: 2, stretch: 3 });
 });

@@ -114,7 +114,7 @@ await step('처음 시작 4단계 → 오늘 화면', async () => {
   await page.click('[data-act="ob-done"]');
   await page.waitForSelector('.hero');
   const t = await page.innerText('#view');
-  assert.match(t, /D-9/); assert.match(t, /오늘의 세 가지/); assert.match(t, /단백질 0 \/ 160g/);
+  assert.match(t, /D-12/); assert.match(t, /12월 21일\(월\) Winter Arc 시작 · 71일/); assert.match(t, /오늘의 세 가지/); assert.match(t, /단백질 0 \/ 160g/);
   await scan(page, '오늘(처음)');
   await shot(page, '02-today-first');
   const st = await page.evaluate(() => JSON.parse(localStorage.getItem('arc_v1')));
